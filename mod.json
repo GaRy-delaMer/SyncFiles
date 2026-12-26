@@ -1,0 +1,47 @@
+{
+  "id": "syncfiles",
+  "appId": "com.garydelamer.syncfiles",
+  "appAuthor": "GaRyDelaMer",
+  "appFolder": "SyncFiles",
+  "modName": "SYNCFILES",
+  "displayName": "SYNCFILES",
+  "fancyName": "SyncFiles",
+  "version": "1.0",
+  "author": "GaRy delaMer",
+  "zipName": "SyncFiles_v{version}.zip",
+  "images": {
+    "footer": "Remove the USB drive to reboot SYNC 3",
+    "cards": [
+      {
+        "icon": "folder",
+        "title": "Touch Explorer",
+        "subtitle": "USB, Mods Data, MP & RWData"
+      },
+      {
+        "icon": "viewer",
+        "title": "Built-in Viewer",
+        "subtitle": "SyncShot images, logs & scripts"
+      },
+      {
+        "icon": "shield",
+        "title": "Anti-Brick Guard",
+        "subtitle": "Strict RO lock on system zones"
+      }
+    ],
+    "completed": {
+      "badge": "INSTALLATION COMPLETED",
+      "title": "SyncFiles v{version} is ready!",
+      "body": "After reboot, open Apps -> Custom Apps -> SyncFiles to browse files, inspect logs and review SyncShot captures."
+    },
+    "uninstalled": {
+      "badge": "MOD UNINSTALLED",
+      "title": "SyncFiles v{version} removed cleanly",
+      "body": "All SyncFiles app files, icons, daemon and startup hooks have been removed safely."
+    },
+    "aborted": {
+      "badge": "INSTALLATION ABORTED",
+      "title": "Operation was stopped safely",
+      "body": "Verify that FMods Tools v3.3+ and Custom Apps Loader are installed and all SyncFiles files are on USB."
+    }
+  }
+}
