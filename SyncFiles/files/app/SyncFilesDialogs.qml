@@ -1,452 +1,496 @@
 import QtQuick 2.6
 
-Item {
-    id: dialogs
+Rectangle {
+    id: root
+    color: colors ? colors.overlay : "#dd060c14"
 
-    property var appRoot: null
+    property var colors: null
     property var i18n: null
+    property var daemonStatus: null
+    property bool daemonAlive: false
+    property string themeMode: "auto"
+    property string modVersion: "1.0"
 
+    signal confirmDelete(string path)
+    signal selectUsb(string path)
+    signal changeLang(string mode)
+    signal changeTheme(string mode)
+    signal requestScan()
+
+    property string activeDialog: ""      // "delete", "usb", "about", "readme"
+    property string delPath: ""
+    property string delName: ""
+    property bool delIsDir: false
+    property bool delIsOtherMod: false
+    property var usbList: []
     property string readmeText: ""
+    property string docsDir: "/fs/images/fmods_mods_data/syncfiles/docs"
 
-    function loadReadme() {
-        if (!i18n) return
-        var base = i18n.dataDir + "/docs"
-        var txt = ""
-        if (i18n.activeLang === "fr") {
-            txt = i18n.readTextFile(base + "/README_FR.md")
-        } else if (i18n.activeLang === "de") {
-            txt = i18n.readTextFile(base + "/README_DE.md")
-        }
-        if (!txt || txt.length === 0) {
-            txt = i18n.readTextFile(base + "/README.md")
-        }
-        readmeText = txt || "SyncFiles v" + (appRoot ? appRoot.modVersion : "1.0") + "\nby GaRy delaMer"
+    function t(key, fb) {
+        return i18n ? i18n.tr(key, fb) : (fb || key)
     }
 
-    Connections {
-        target: appRoot
-        onAboutOpenChanged: {
-            if (appRoot.aboutOpen) dialogs.loadReadme()
-        }
+    function fmtKb(kb) {
+        var k = Number(kb || 0)
+        if (k <= 0) return "0 MB"
+        if (k >= 1048576) return (k / 1048576).toFixed(2) + " GB"
+        return (k / 1024).toFixed(1) + " MB"
     }
 
-    // ==========================================================================
-    // 1. MODALE SELECTEUR MULTI-USB
-    // ==========================================================================
-    Rectangle {
-        anchors.fill: parent
-        color: "#AA040912"
-        visible: appRoot ? appRoot.usbPopupOpen : false
+    function openDelete(path, name, isDir, isOtherMod) {
+        delPath = path
+        delName = name
+        delIsDir = Boolean(isDir)
+        delIsOtherMod = Boolean(isOtherMod)
+        activeDialog = "delete"
+        visible = true
+    }
 
-        MouseArea { anchors.fill: parent }
+    function openUsbPicker(list) {
+        usbList = list || []
+        activeDialog = "usb"
+        visible = true
+    }
 
-        Rectangle {
-            anchors.centerIn: parent
-            width: 500
-            height: 310
-            radius: 10
-            color: appRoot.cBg
-            border.color: appRoot.cAccent
-            border.width: 2
+    function openAbout() {
+        activeDialog = "about"
+        visible = true
+    }
 
-            Text {
-                anchors.top: parent.top
-                anchors.topMargin: 14
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: i18n.t("usb_select_title")
-                color: appRoot.cText
-                font.pixelSize: 18
-                font.bold: true
-            }
+    function openReadme() {
+        var eff = i18n ? i18n.effectiveLang : "en"
+        var candidates = []
+        if (eff === "fr") candidates.push(docsDir + "/README_FR.md")
+        if (eff === "de") candidates.push(docsDir + "/README_DE.md")
+        candidates.push(docsDir + "/README.md")
 
-            Column {
-                anchors.top: parent.top
-                anchors.topMargin: 54
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.margins: 18
-                spacing: 8
-
-                Repeater {
-                    model: appRoot ? appRoot.usbList : []
-                    Rectangle {
-                        width: parent.width
-                        height: 46
-                        radius: 6
-                        visible: modelData.mounted
-                        color: usbRowArea.pressed ? appRoot.cSelected : appRoot.cBar
-                        border.color: appRoot.cBorder
-                        border.width: 1
-
-                        Row {
-                            anchors.left: parent.left
-                            anchors.leftMargin: 12
-                            anchors.verticalCenter: parent.verticalCenter
-                            spacing: 10
-                            Image { source: "assets/usb.png"; width: 22; height: 22; anchors.verticalCenter: parent.verticalCenter }
-                            Text {
-                                text: modelData.path
-                                color: appRoot.cText
-                                font.pixelSize: 16
-                                font.bold: true
-                                anchors.verticalCenter: parent.verticalCenter
-                            }
-                        }
-
-                        Text {
-                            anchors.right: parent.right
-                            anchors.rightMargin: 12
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: appRoot.formatKb(modelData.availKb) + " " + i18n.t("usb_free") + "  ·  " + (modelData.rw ? "RW" : i18n.t("usb_ro"))
-                            color: modelData.rw ? appRoot.cRwText : appRoot.cRoText
-                            font.pixelSize: 14
-                            font.bold: true
-                        }
-
-                        MouseArea {
-                            id: usbRowArea
-                            anchors.fill: parent
-                            onClicked: {
-                                appRoot.usbPopupOpen = false
-                                appRoot.navigateTo(modelData.path)
-                            }
-                        }
-                    }
+        var loaded = ""
+        for (var i = 0; i < candidates.length; i++) {
+            try {
+                var x = new XMLHttpRequest()
+                x.open("GET", "file://" + candidates[i], false)
+                x.send(null)
+                if ((x.status === 0 || x.status === 200) && x.responseText) {
+                    loaded = String(x.responseText)
+                    break
                 }
-            }
-
-            Rectangle {
-                anchors.bottom: parent.bottom
-                anchors.bottomMargin: 14
-                anchors.horizontalCenter: parent.horizontalCenter
-                width: 140; height: 38; radius: 6
-                color: appRoot.cRowB
-                border.color: appRoot.cBorder; border.width: 1
-                Text { anchors.centerIn: parent; text: i18n.t("btn_close"); color: appRoot.cText; font.pixelSize: 15; font.bold: true }
-                MouseArea { anchors.fill: parent; onClicked: appRoot.usbPopupOpen = false }
-            }
+            } catch (e) {}
         }
+        readmeText = loaded ? loaded : "SyncFiles v" + modVersion + " by GaRy delaMer\nREADME not found in " + docsDir
+        readmeFlick.contentY = 0
+        activeDialog = "readme"
     }
 
-    // ==========================================================================
-    // 2. MODALE CONFIRMATION DE SUPPRESSION
-    // ==========================================================================
+    function closeAll() {
+        visible = false
+        activeDialog = ""
+    }
+
+    MouseArea { anchors.fill: parent }
+
+    // --- 1. Modale Suppression ---
     Rectangle {
-        anchors.fill: parent
-        color: "#AA040912"
-        visible: appRoot ? appRoot.deleteConfirmOpen : false
+        anchors.centerIn: parent
+        width: 620
+        height: root.delIsOtherMod ? 290 : 240
+        radius: 14
+        visible: root.activeDialog === "delete"
+        color: colors ? colors.panel : "#111e30"
+        border.width: 2
+        border.color: colors ? colors.danger : "#e74c3c"
 
-        MouseArea { anchors.fill: parent }
-
-        Rectangle {
-            anchors.centerIn: parent
-            width: 580
-            height: 290
-            radius: 10
-            color: appRoot.cBg
-            border.color: appRoot.cDanger
-            border.width: 2
-
-            property bool warnOtherMod: appRoot ? appRoot.isOtherModFolder(appRoot.selectedPath, appRoot.selectedIsDir) : false
+        Column {
+            anchors.top: parent.top
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.margins: 18
+            spacing: 10
 
             Text {
-                anchors.top: parent.top
-                anchors.topMargin: 16
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: i18n.t("confirm_delete_title")
-                color: appRoot.cDanger
+                text: t("dlg_delete_title", "Confirm deletion")
+                color: colors ? colors.danger : "#e74c3c"
                 font.pixelSize: 20
                 font.bold: true
             }
 
             Text {
-                anchors.top: parent.top
-                anchors.topMargin: 56
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.margins: 24
-                horizontalAlignment: Text.AlignHCenter
-                text: i18n.t("confirm_delete_body")
-                color: appRoot.cText
-                font.pixelSize: 16
+                width: parent.width
+                text: t("dlg_delete_msg", "Delete this item permanently?")
+                color: colors ? colors.text : "#ffffff"
+                font.pixelSize: 15
+                wrapMode: Text.WordWrap
             }
 
             Rectangle {
-                anchors.top: parent.top
-                anchors.topMargin: 94
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.margins: 24
-                height: 48
-                radius: 6
-                color: appRoot.cBar
-                border.color: appRoot.cBorder
-
-                Text {
-                    anchors.centerIn: parent
-                    width: parent.width - 16
-                    horizontalAlignment: Text.AlignHCenter
-                    elide: Text.ElideMiddle
-                    text: appRoot ? appRoot.selectedPath : ""
-                    color: appRoot.cText
-                    font.pixelSize: 15
-                    font.bold: true
-                }
-            }
-
-            Rectangle {
-                anchors.top: parent.top
-                anchors.topMargin: 154
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.margins: 24
+                width: parent.width
                 height: 44
-                radius: 6
-                visible: parent.warnOtherMod
-                color: appRoot.cRoBg
-                border.color: appRoot.cRoText
-
+                radius: 8
+                color: colors ? colors.bg : "#0a1320"
                 Text {
-                    anchors.centerIn: parent
-                    width: parent.width - 16
-                    horizontalAlignment: Text.AlignHCenter
-                    text: i18n.t("confirm_other_mod")
-                    color: appRoot.cRoText
-                    font.pixelSize: 14
-                    font.bold: true
-                    elide: Text.ElideRight
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.margins: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: root.delPath
+                    color: colors ? colors.textMuted : "#cbd5e1"
+                    font.pixelSize: 13
+                    elide: Text.ElideLeft
                 }
             }
 
-            Row {
-                anchors.bottom: parent.bottom
-                anchors.bottomMargin: 18
-                anchors.horizontalCenter: parent.horizontalCenter
-                spacing: 28
-
-                Rectangle {
-                    width: 170; height: 46; radius: 8
-                    color: cancelDel.pressed ? appRoot.cSelected : appRoot.cRowB
-                    border.color: appRoot.cBorder; border.width: 1
-                    Text { anchors.centerIn: parent; text: i18n.t("act_cancel"); color: appRoot.cText; font.pixelSize: 16; font.bold: true }
-                    MouseArea {
-                        id: cancelDel
-                        anchors.fill: parent
-                        onClicked: appRoot.deleteConfirmOpen = false
-                    }
+            Rectangle {
+                width: parent.width
+                height: 44
+                radius: 8
+                visible: root.delIsOtherMod
+                color: colors ? colors.roBg : "#3b2a10"
+                border.width: 1
+                border.color: colors ? colors.roBorder : "#f39c12"
+                Text {
+                    anchors.centerIn: parent
+                    width: parent.width - 16
+                    text: t("dlg_delete_other_mod", "Warning: belongs to another mod!")
+                    color: colors ? colors.roText : "#fbd38d"
+                    font.pixelSize: 13
+                    font.bold: true
+                    wrapMode: Text.WordWrap
+                    horizontalAlignment: Text.AlignHCenter
                 }
+            }
+        }
 
-                Rectangle {
-                    width: 170; height: 46; radius: 8
-                    color: appRoot.cDanger
-                    Text { anchors.centerIn: parent; text: i18n.t("btn_confirm_delete"); color: "#FFFFFF"; font.pixelSize: 16; font.bold: true }
-                    MouseArea {
-                        anchors.fill: parent
-                        onClicked: {
-                            appRoot.deleteConfirmOpen = false
-                            appRoot.sendDaemonCmd("DELETE", appRoot.selectedPath, "")
-                        }
+        Row {
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 16
+            anchors.horizontalCenter: parent.horizontalCenter
+            spacing: 20
+
+            Rectangle {
+                width: 170; height: 46; radius: 10
+                color: colors ? colors.panelAlt : "#172840"
+                border.width: 1; border.color: colors ? colors.border : "#284463"
+                Text { anchors.centerIn: parent; text: t("btn_cancel", "Cancel"); color: colors ? colors.text : "#fff"; font.pixelSize: 16; font.bold: true }
+                MouseArea { anchors.fill: parent; onClicked: root.closeAll() }
+            }
+
+            Rectangle {
+                width: 170; height: 46; radius: 10
+                color: colors ? colors.danger : "#e74c3c"
+                Text { anchors.centerIn: parent; text: t("btn_yes_delete", "Delete"); color: "#ffffff"; font.pixelSize: 16; font.bold: true }
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: {
+                        var p = root.delPath
+                        root.closeAll()
+                        root.confirmDelete(p)
                     }
                 }
             }
         }
     }
 
-    // ==========================================================================
-    // 3. MODALE A PROPOS / PARAMETRES / README
-    // ==========================================================================
+    // --- 2. Selecteur USB ---
     Rectangle {
-        anchors.fill: parent
-        color: appRoot ? appRoot.cBg : "#08111E"
-        visible: appRoot ? appRoot.aboutOpen : false
+        anchors.centerIn: parent
+        width: 520
+        height: 290
+        radius: 14
+        visible: root.activeDialog === "usb"
+        color: colors ? colors.panel : "#111e30"
+        border.width: 2
+        border.color: colors ? colors.accent : "#2e9bff"
 
-        MouseArea { anchors.fill: parent }
-
-        // Colonne gauche : Langue, Theme, Statut demon
-        Rectangle {
-            id: leftPane
+        Text {
             anchors.top: parent.top
-            anchors.bottom: parent.bottom
+            anchors.topMargin: 14
+            anchors.horizontalCenter: parent.horizontalCenter
+            text: t("dlg_usb_title", "Select USB drive")
+            color: colors ? colors.text : "#fff"
+            font.pixelSize: 18
+            font.bold: true
+        }
+
+        Column {
+            anchors.top: parent.top
+            anchors.topMargin: 54
             anchors.left: parent.left
-            anchors.margins: 10
-            width: 318
-            radius: 8
-            color: appRoot.cBar
-            border.color: appRoot.cBorder
+            anchors.right: parent.right
+            anchors.leftMargin: 20
+            anchors.rightMargin: 20
+            spacing: 8
 
-            Column {
-                anchors.fill: parent
-                anchors.margins: 12
-                spacing: 10
-
-                Text {
-                    text: i18n.t("about_title") + "  v" + appRoot.modVersion
-                    color: appRoot.cAccent
-                    font.pixelSize: 18
-                    font.bold: true
-                }
-                Text {
-                    text: "by GaRy delaMer"
-                    color: appRoot.cMuted
-                    font.pixelSize: 13
-                }
-
-                // Langue
-                Text { text: i18n.t("about_lang"); color: appRoot.cText; font.pixelSize: 14; font.bold: true }
-                Row {
-                    spacing: 6
-                    Repeater {
-                        model: [
-                            { code: "auto", label: i18n.t("opt_auto") },
-                            { code: "en",   label: "EN" },
-                            { code: "fr",   label: "FR" },
-                            { code: "de",   label: "DE" }
-                        ]
-                        Rectangle {
-                            width: 68; height: 34; radius: 6
-                            property bool active: i18n.langMode === modelData.code
-                            color: active ? appRoot.cAccent : appRoot.cRowB
-                            border.color: active ? appRoot.cAccent : appRoot.cBorder
-                            Text {
-                                anchors.centerIn: parent
-                                text: modelData.label
-                                color: parent.active ? "#FFFFFF" : appRoot.cText
-                                font.pixelSize: 13; font.bold: true
-                            }
-                            MouseArea {
-                                anchors.fill: parent
-                                onClicked: {
-                                    i18n.setLangMode(modelData.code)
-                                    dialogs.loadReadme()
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Theme
-                Text { text: i18n.t("about_theme"); color: appRoot.cText; font.pixelSize: 14; font.bold: true }
-                Row {
-                    spacing: 6
-                    Repeater {
-                        model: [
-                            { code: "auto",  label: i18n.t("opt_auto") },
-                            { code: "day",   label: i18n.t("opt_day") },
-                            { code: "night", label: i18n.t("opt_night") }
-                        ]
-                        Rectangle {
-                            width: 92; height: 34; radius: 6
-                            property bool active: i18n.themeMode === modelData.code
-                            color: active ? appRoot.cAccent : appRoot.cRowB
-                            border.color: active ? appRoot.cAccent : appRoot.cBorder
-                            Text {
-                                anchors.centerIn: parent
-                                text: modelData.label
-                                color: parent.active ? "#FFFFFF" : appRoot.cText
-                                font.pixelSize: 13; font.bold: true
-                            }
-                            MouseArea {
-                                anchors.fill: parent
-                                onClicked: i18n.setThemeMode(modelData.code)
-                            }
-                        }
-                    }
-                }
-
-                // Infos demon & partition /fs/images
+            Repeater {
+                model: root.usbList
                 Rectangle {
                     width: parent.width
-                    height: 66
-                    radius: 6
-                    color: appRoot.cRowB
-                    border.color: appRoot.cBorder
+                    height: 46
+                    radius: 8
+                    color: colors ? colors.panelAlt : "#172840"
+                    border.width: 1
+                    border.color: modelData.rw ? (colors ? colors.rwBorder : "#2ecc71") : (colors ? colors.roBorder : "#f39c12")
 
-                    Column {
-                        anchors.fill: parent
-                        anchors.margins: 8
-                        spacing: 4
-                        Text {
-                            text: i18n.t("about_daemon") + ": " + (appRoot.daemonOnline ? (i18n.t("status_active") + " (PID " + appRoot.daemonPid + ")") : i18n.t("status_inactive"))
-                            color: appRoot.daemonOnline ? appRoot.cRwText : appRoot.cDanger
-                            font.pixelSize: 13; font.bold: true
-                        }
-                        Text {
-                            text: i18n.t("about_images_free") + ": " + appRoot.formatKb(appRoot.imagesAvailKb)
-                            color: appRoot.cText
-                            font.pixelSize: 13
-                        }
+                    Text {
+                        anchors.left: parent.left
+                        anchors.leftMargin: 14
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: modelData.path + "   (" + (modelData.rw ? t("label_usb_rw", "RW") : t("label_usb_ro", "RO")) + ")"
+                        color: colors ? colors.text : "#fff"
+                        font.pixelSize: 15
+                        font.bold: true
                     }
-                }
-
-                Item { width: 1; height: 6 }
-
-                Rectangle {
-                    width: parent.width
-                    height: 40
-                    radius: 6
-                    color: appRoot.cAccent
-                    Text { anchors.centerIn: parent; text: i18n.t("btn_close"); color: "#FFFFFF"; font.pixelSize: 15; font.bold: true }
+                    Text {
+                        anchors.right: parent.right
+                        anchors.rightMargin: 14
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: root.fmtKb(modelData.availKb)
+                        color: colors ? colors.textMuted : "#cbd5e1"
+                        font.pixelSize: 13
+                    }
                     MouseArea {
                         anchors.fill: parent
-                        onClicked: appRoot.aboutOpen = false
+                        onClicked: {
+                            var p = modelData.path
+                            root.closeAll()
+                            root.selectUsb(p)
+                        }
                     }
                 }
             }
         }
 
-        // Colonne droite : Lecteur README multilingue
         Rectangle {
-            anchors.top: parent.top
             anchors.bottom: parent.bottom
-            anchors.left: leftPane.right
+            anchors.bottomMargin: 14
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: 140; height: 40; radius: 8
+            color: colors ? colors.panelAlt : "#172840"
+            border.width: 1; border.color: colors ? colors.border : "#284463"
+            Text { anchors.centerIn: parent; text: t("btn_close", "Close"); color: colors ? colors.text : "#fff"; font.pixelSize: 14; font.bold: true }
+            MouseArea { anchors.fill: parent; onClicked: root.closeAll() }
+        }
+    }
+
+    // --- 3. A propos & Reglages ---
+    Rectangle {
+        anchors.centerIn: parent
+        width: 720
+        height: 368
+        radius: 14
+        visible: root.activeDialog === "about"
+        color: colors ? colors.panel : "#111e30"
+        border.width: 2
+        border.color: colors ? colors.border : "#284463"
+
+        Column {
+            anchors.top: parent.top
+            anchors.left: parent.left
             anchors.right: parent.right
-            anchors.margins: 10
-            radius: 8
-            color: appRoot.cBar
-            border.color: appRoot.cBorder
+            anchors.margins: 18
+            spacing: 14
+
+            Item {
+                width: parent.width
+                height: 34
+                Text {
+                    anchors.left: parent.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "SyncFiles v" + root.modVersion + "  —  " + t("dlg_about_title", "About & Settings")
+                    color: colors ? colors.text : "#ffffff"
+                    font.pixelSize: 18
+                    font.bold: true
+                }
+                Rectangle {
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 84; height: 34; radius: 8
+                    color: colors ? colors.panelAlt : "#172840"
+                    border.width: 1; border.color: colors ? colors.border : "#284463"
+                    Text { anchors.centerIn: parent; text: t("btn_close", "Close"); color: colors ? colors.text : "#fff"; font.pixelSize: 13; font.bold: true }
+                    MouseArea { anchors.fill: parent; onClicked: root.closeAll() }
+                }
+            }
+
+            // Langue
+            Row {
+                spacing: 10
+                Text {
+                    width: 150
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: t("dlg_about_lang", "Language")
+                    color: colors ? colors.textMuted : "#8ea6c2"
+                    font.pixelSize: 15
+                    font.bold: true
+                }
+                Repeater {
+                    model: [
+                        { id: "auto", label: t("lang_auto", "Auto") },
+                        { id: "en", label: "EN" },
+                        { id: "fr", label: "FR" },
+                        { id: "de", label: "DE" }
+                    ]
+                    Rectangle {
+                        width: 96; height: 38; radius: 8
+                        property bool active: i18n && i18n.langMode === modelData.id
+                        color: active ? (colors ? colors.accent : "#2e9bff") : (colors ? colors.panelAlt : "#172840")
+                        border.width: 1; border.color: active ? (colors ? colors.accent : "#2e9bff") : (colors ? colors.border : "#284463")
+                        Text { anchors.centerIn: parent; text: modelData.label; color: active ? "#ffffff" : (colors ? colors.text : "#fff"); font.pixelSize: 14; font.bold: true }
+                        MouseArea { anchors.fill: parent; onClicked: root.changeLang(modelData.id) }
+                    }
+                }
+            }
+
+            // Theme
+            Row {
+                spacing: 10
+                Text {
+                    width: 150
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: t("dlg_about_theme", "Theme")
+                    color: colors ? colors.textMuted : "#8ea6c2"
+                    font.pixelSize: 15
+                    font.bold: true
+                }
+                Repeater {
+                    model: [
+                        { id: "auto", label: t("theme_auto", "Auto") },
+                        { id: "dark", label: t("theme_dark", "Night") },
+                        { id: "light", label: t("theme_light", "Day") }
+                    ]
+                    Rectangle {
+                        width: 112; height: 38; radius: 8
+                        property bool active: root.themeMode === modelData.id
+                        color: active ? (colors ? colors.accent : "#2e9bff") : (colors ? colors.panelAlt : "#172840")
+                        border.width: 1; border.color: active ? (colors ? colors.accent : "#2e9bff") : (colors ? colors.border : "#284463")
+                        Text { anchors.centerIn: parent; text: modelData.label; color: active ? "#ffffff" : (colors ? colors.text : "#fff"); font.pixelSize: 14; font.bold: true }
+                        MouseArea { anchors.fill: parent; onClicked: root.changeTheme(modelData.id) }
+                    }
+                }
+            }
+
+            // Statut Demon + Espace /fs/images
+            Rectangle {
+                width: parent.width
+                height: 82
+                radius: 10
+                color: colors ? colors.bg : "#0a1320"
+                border.width: 1
+                border.color: colors ? colors.border : "#284463"
+
+                Column {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 14
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 6
+                    Text {
+                        text: t("dlg_about_daemon", "Daemon") + " : " + (root.daemonAlive ? (t("daemon_active", "Active") + " (PID " + (daemonStatus && daemonStatus.pid ? daemonStatus.pid : "?") + ")") : t("daemon_offline", "Offline"))
+                        color: root.daemonAlive ? (colors ? colors.rwText : "#86efac") : (colors ? colors.danger : "#e74c3c")
+                        font.pixelSize: 14
+                        font.bold: true
+                    }
+                    Text {
+                        text: t("dlg_about_images_free", "Free (/fs/images)") + " : " + (daemonStatus && daemonStatus.storage ? root.fmtKb(daemonStatus.storage.imagesAvailKb) : "—")
+                        color: colors ? colors.text : "#eef4fb"
+                        font.pixelSize: 14
+                    }
+                }
+
+                Rectangle {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 14
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 120; height: 40; radius: 8
+                    color: colors ? colors.panelAlt : "#172840"
+                    border.width: 1; border.color: colors ? colors.border : "#284463"
+                    Text { anchors.centerIn: parent; text: t("btn_refresh", "Scan"); color: colors ? colors.text : "#fff"; font.pixelSize: 14; font.bold: true }
+                    MouseArea { anchors.fill: parent; onClicked: root.requestScan() }
+                }
+            }
+
+            // Bouton README + Signature
+            Item {
+                width: parent.width
+                height: 44
+
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 190; height: 42; radius: 8
+                    color: colors ? colors.accent : "#2e9bff"
+                    Text { anchors.centerIn: parent; text: t("dlg_about_readme", "Documentation"); color: "#ffffff"; font.pixelSize: 15; font.bold: true }
+                    MouseArea { anchors.fill: parent; onClicked: root.openReadme() }
+                }
+
+                Text {
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "by GaRy delaMer  |  FMods Community"
+                    color: colors ? colors.textMuted : "#8ea6c2"
+                    font.pixelSize: 13
+                }
+            }
+        }
+    }
+
+    // --- 4. Lecteur README integre ---
+    Rectangle {
+        anchors.centerIn: parent
+        width: 760
+        height: 382
+        radius: 14
+        visible: root.activeDialog === "readme"
+        color: colors ? colors.panel : "#111e30"
+        border.width: 2
+        border.color: colors ? colors.border : "#284463"
+
+        Item {
+            id: rmHeader
+            anchors.top: parent.top
+            anchors.left: parent.left
+            anchors.right: parent.right
+            height: 44
 
             Text {
-                id: docTitle
-                anchors.top: parent.top
                 anchors.left: parent.left
-                anchors.margins: 12
-                text: i18n.t("about_readme")
-                color: appRoot.cAccent
+                anchors.leftMargin: 14
+                anchors.verticalCenter: parent.verticalCenter
+                text: "SyncFiles — " + t("dlg_about_readme", "Documentation")
+                color: colors ? colors.text : "#fff"
                 font.pixelSize: 16
                 font.bold: true
             }
 
-            Flickable {
-                id: readmeFlick
-                anchors.top: docTitle.bottom
-                anchors.bottom: parent.bottom
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.margins: 12
-                clip: true
-                boundsBehavior: Flickable.StopAtBounds
-                contentWidth: width
-                contentHeight: readmeBody.paintedHeight + 12
-
-                Text {
-                    id: readmeBody
-                    width: readmeFlick.width - 10
-                    text: dialogs.readmeText
-                    textFormat: Text.PlainText
-                    color: appRoot.cText
-                    font.pixelSize: 14
-                    wrapMode: Text.WordWrap
-                }
-            }
-
             Rectangle {
                 anchors.right: parent.right
-                anchors.rightMargin: 4
-                width: 4; radius: 2
-                color: appRoot.cAccent
-                visible: readmeFlick.contentHeight > readmeFlick.height
-                y: readmeFlick.y + readmeFlick.visibleArea.yPosition * readmeFlick.height
-                height: Math.max(24, readmeFlick.height * readmeFlick.visibleArea.heightRatio)
+                anchors.rightMargin: 10
+                anchors.verticalCenter: parent.verticalCenter
+                width: 86; height: 32; radius: 7
+                color: colors ? colors.panelAlt : "#172840"
+                border.width: 1; border.color: colors ? colors.border : "#284463"
+                Text { anchors.centerIn: parent; text: t("btn_close", "Close"); color: colors ? colors.text : "#fff"; font.pixelSize: 13; font.bold: true }
+                MouseArea { anchors.fill: parent; onClicked: root.activeDialog = "about" }
+            }
+        }
+
+        Flickable {
+            id: readmeFlick
+            anchors.top: rmHeader.bottom
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.margins: 12
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            contentWidth: width
+            contentHeight: rmBody.paintedHeight + 20
+
+            Text {
+                id: rmBody
+                width: readmeFlick.width
+                text: root.readmeText
+                color: colors ? colors.text : "#eef4fb"
+                font.pixelSize: 13
+                wrapMode: Text.WordWrap
+                textFormat: Text.PlainText
             }
         }
     }

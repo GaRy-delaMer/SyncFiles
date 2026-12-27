@@ -1,22 +1,20 @@
-# Dossiers de compilation
+# Dossiers de compilation & test USB local
 dist/*
+!dist/ScreenShots.png
 staging/
+SyncMyMod/
 
-# Fichiers temporaires ou locaux
+# Fichiers temporaires, logs & diagnostics
 *.bak
 *.tmp
 *.log
-cleanup_backup/
+*.diag
+autoinstall.sh.diag
 diag*.txt
 patch.log
+OLD_*
 
-# Medias personnels & packs de montres tiers (a ne pas publier)
-clockPacks/
-!dist/ScreenShots.png
-Mod3/SyncMood/clockPacks/*
-!Mod3/SyncMood/clockPacks/INFO.txt
-Mod3/SyncMood/photos/*
-!Mod3/SyncMood/photos/photo.png
-!Mod3/SyncMood/photos/INFO.txt
-Mod3/SyncMood/videos/*
-!Mod3/SyncMood/videos/INFO.txt
+# Fichiers systeme Windows / macOS
+Thumbs.db
+desktop.ini
+.DS_Store

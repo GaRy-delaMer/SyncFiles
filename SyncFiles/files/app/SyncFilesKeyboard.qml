@@ -1,209 +1,256 @@
 import QtQuick 2.6
 
 Rectangle {
-    id: kb
-    color: "#CC040912"
+    id: root
+    color: colors ? colors.overlay : "#dd060c14"
 
-    property var appRoot: null
+    property var colors: null
     property var i18n: null
 
-    property string inputText: ""
-    property bool upperCase: false
-    property bool azerty: true
-
-    signal accepted(string textValue)
+    signal accepted(string text, string mode, string targetPath)
     signal cancelled()
 
-    MouseArea {
-        anchors.fill: parent
+    property string titleText: ""
+    property string inputText: ""
+    property string opMode: ""
+    property string targetPath: ""
+    property bool isAzerty: true
+    property bool isUpper: false
+    property bool isInvalid: false
+
+    property var rowsAzerty: [
+        ["1","2","3","4","5","6","7","8","9","0","-","_"],
+        ["a","z","e","r","t","y","u","i","o","p"],
+        ["q","s","d","f","g","h","j","k","l","m"],
+        ["w","x","c","v","b","n",".","(",")"]
+    ]
+    property var rowsQwerty: [
+        ["1","2","3","4","5","6","7","8","9","0","-","_"],
+        ["q","w","e","r","t","y","u","i","o","p"],
+        ["a","s","d","f","g","h","j","k","l"],
+        ["z","x","c","v","b","n","m",".","(",")"]
+    ]
+
+    function t(key, fb) {
+        return i18n ? i18n.tr(key, fb) : (fb || key)
     }
 
-    onVisibleChanged: {
-        if (visible) {
-            inputText = appRoot ? appRoot.kbInitialText : ""
-            upperCase = false
-            azerty = (i18n && i18n.activeLang === "fr")
-        }
+    function open(title, initialText, mode, path) {
+        titleText = title || ""
+        inputText = String(initialText || "")
+        opMode = mode || ""
+        targetPath = path || ""
+        isUpper = false
+        validate()
+        visible = true
     }
 
-    function addChar(ch) {
-        if (inputText.length >= 64) return
-        // Filtre strict anti-caracteres interdits
-        if (ch === "/" || ch === "\\" || ch === ":" || ch === "*" ||
-            ch === "?" || ch === "\"" || ch === "<" || ch === ">" || ch === "|") {
+    function validate() {
+        var s = inputText
+        if (s.length === 0 || s === "." || s === "..") {
+            isInvalid = true
             return
         }
-        inputText = inputText + (upperCase ? ch.toUpperCase() : ch)
+        isInvalid = /[\/\\:\*\?"<>\|]/.test(s)
+    }
+
+    function appendChar(ch) {
+        if (/[\/\\:\*\?"<>\|]/.test(ch)) return
+        if (inputText.length >= 120) return
+        inputText = inputText + (isUpper ? ch.toUpperCase() : ch)
+        validate()
     }
 
     function backspace() {
         if (inputText.length > 0) {
             inputText = inputText.substring(0, inputText.length - 1)
+            validate()
         }
     }
 
-    function currentRows() {
-        var r0 = ["1","2","3","4","5","6","7","8","9","0","-","_"]
-        var r1 = kb.azerty ? ["a","z","e","r","t","y","u","i","o","p"] : ["q","w","e","r","t","y","u","i","o","p"]
-        var r2 = kb.azerty ? ["q","s","d","f","g","h","j","k","l","m"] : ["a","s","d","f","g","h","j","k","l","."]
-        var r3 = kb.azerty ? ["w","x","c","v","b","n","."] : ["z","x","c","v","b","n","m"]
-        return [r0, r1, r2, r3]
-    }
+    MouseArea { anchors.fill: parent }
 
     Rectangle {
         anchors.centerIn: parent
-        width: 776
-        height: 386
-        radius: 10
-        color: appRoot ? appRoot.cBg : "#08111E"
-        border.color: appRoot ? appRoot.cAccent : "#2E9BFF"
+        width: 780
+        height: 392
+        radius: 14
+        color: colors ? colors.panel : "#111e30"
         border.width: 2
+        border.color: colors ? colors.border : "#284463"
 
-        Column {
-            anchors.fill: parent
-            anchors.margins: 10
-            spacing: 7
+        // --- Header ---
+        Item {
+            id: kbHeader
+            anchors.top: parent.top
+            anchors.left: parent.left
+            anchors.right: parent.right
+            height: 44
 
-            // Ligne saisie + titre
+            Text {
+                anchors.left: parent.left
+                anchors.leftMargin: 14
+                anchors.verticalCenter: parent.verticalCenter
+                text: root.titleText
+                color: colors ? colors.text : "#ffffff"
+                font.pixelSize: 16
+                font.bold: true
+            }
+
             Row {
-                width: parent.width
-                height: 46
+                anchors.right: parent.right
+                anchors.rightMargin: 10
+                anchors.verticalCenter: parent.verticalCenter
                 spacing: 8
 
-                Text {
-                    width: 148
-                    height: 46
-                    verticalAlignment: Text.AlignVCenter
-                    text: (appRoot && appRoot.kbMode === "RENAME") ? i18n.t("kb_rename") : i18n.t("kb_new_folder")
-                    color: appRoot ? appRoot.cText : "#F0F6FC"
-                    font.pixelSize: 15
-                    font.bold: true
-                    elide: Text.ElideRight
+                Rectangle {
+                    width: 86; height: 32; radius: 7
+                    color: colors ? colors.panelAlt : "#172840"
+                    border.width: 1; border.color: colors ? colors.border : "#284463"
+                    Text { anchors.centerIn: parent; text: root.isAzerty ? "AZERTY" : "QWERTY"; color: colors ? colors.text : "#fff"; font.pixelSize: 12; font.bold: true }
+                    MouseArea { anchors.fill: parent; onClicked: root.isAzerty = !root.isAzerty }
                 }
 
                 Rectangle {
-                    width: parent.width - 332
-                    height: 44
-                    radius: 6
-                    color: appRoot ? appRoot.cBar : "#101E30"
-                    border.color: appRoot ? appRoot.cAccent : "#2E9BFF"
-                    border.width: 1
-                    clip: true
-
-                    Text {
-                        anchors.left: parent.left
-                        anchors.leftMargin: 10
-                        anchors.right: parent.right
-                        anchors.rightMargin: 10
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: kb.inputText + "|"
-                        color: appRoot ? appRoot.cText : "#F0F6FC"
-                        font.pixelSize: 18
-                        font.bold: true
-                        elide: Text.ElideLeft
+                    width: 90; height: 32; radius: 7
+                    color: colors ? colors.panelAlt : "#172840"
+                    border.width: 1; border.color: colors ? colors.border : "#284463"
+                    Text { anchors.centerIn: parent; text: t("btn_cancel", "Cancel"); color: colors ? colors.text : "#fff"; font.pixelSize: 13; font.bold: true }
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: {
+                            root.visible = false
+                            root.cancelled()
+                        }
                     }
                 }
 
                 Rectangle {
-                    width: 82; height: 44; radius: 6
-                    color: bsArea.pressed ? appRoot.cSelected : appRoot.cRowB
-                    border.color: appRoot.cBorder; border.width: 1
-                    Text { anchors.centerIn: parent; text: "<-"; color: appRoot.cText; font.pixelSize: 18; font.bold: true }
-                    MouseArea { id: bsArea; anchors.fill: parent; onClicked: kb.backspace() }
-                }
-
-                Rectangle {
-                    width: 78; height: 44; radius: 6
-                    color: clrArea.pressed ? appRoot.cSelected : appRoot.cRowB
-                    border.color: appRoot.cBorder; border.width: 1
-                    Text { anchors.centerIn: parent; text: "CLR"; color: appRoot.cText; font.pixelSize: 14; font.bold: true }
-                    MouseArea { id: clrArea; anchors.fill: parent; onClicked: kb.inputText = "" }
+                    width: 84; height: 32; radius: 7
+                    color: root.isInvalid ? (colors ? colors.panelAlt : "#172840") : (colors ? colors.accent : "#2e9bff")
+                    opacity: root.isInvalid ? 0.45 : 1.0
+                    Text { anchors.centerIn: parent; text: t("btn_ok", "OK"); color: root.isInvalid ? (colors ? colors.textMuted : "#8ea6c2") : "#ffffff"; font.pixelSize: 14; font.bold: true }
+                    MouseArea {
+                        anchors.fill: parent
+                        enabled: !root.isInvalid
+                        onClicked: {
+                            root.visible = false
+                            root.accepted(root.inputText, root.opMode, root.targetPath)
+                        }
+                    }
                 }
             }
+        }
 
-            // 4 rangees de touches
+        // --- Champ saisie ---
+        Rectangle {
+            id: inputBox
+            anchors.top: kbHeader.bottom
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.leftMargin: 12
+            anchors.rightMargin: 12
+            height: 46
+            radius: 8
+            color: colors ? colors.bg : "#0a1320"
+            border.width: 2
+            border.color: root.isInvalid ? (colors ? colors.danger : "#e74c3c") : (colors ? colors.accent : "#2e9bff")
+
+            Text {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.leftMargin: 12
+                anchors.rightMargin: 12
+                anchors.verticalCenter: parent.verticalCenter
+                text: root.inputText + "|"
+                color: colors ? colors.text : "#ffffff"
+                font.pixelSize: 18
+                font.family: "monospace"
+                elide: Text.ElideLeft
+            }
+        }
+
+        // --- Touches ---
+        Column {
+            anchors.top: inputBox.bottom
+            anchors.topMargin: 10
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.leftMargin: 12
+            anchors.rightMargin: 12
+            spacing: 6
+
             Repeater {
-                model: kb.currentRows()
+                model: root.isAzerty ? root.rowsAzerty : root.rowsQwerty
                 Row {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    spacing: 6
+                    spacing: 5
                     Repeater {
                         model: modelData
                         Rectangle {
-                            width: 56
-                            height: 48
-                            radius: 6
-                            color: keyArea.pressed ? appRoot.cAccent : appRoot.cBar
-                            border.color: appRoot.cBorder
+                            width: 58
+                            height: 50
+                            radius: 7
+                            color: keyMa.pressed ? (colors ? colors.accent : "#2e9bff") : (colors ? colors.panelAlt : "#172840")
                             border.width: 1
-
+                            border.color: colors ? colors.border : "#284463"
                             Text {
                                 anchors.centerIn: parent
-                                text: kb.upperCase ? modelData.toUpperCase() : modelData
-                                color: keyArea.pressed ? "#FFFFFF" : appRoot.cText
+                                text: root.isUpper ? String(modelData).toUpperCase() : String(modelData)
+                                color: keyMa.pressed ? "#ffffff" : (colors ? colors.text : "#eef4fb")
                                 font.pixelSize: 19
                                 font.bold: true
                             }
-
                             MouseArea {
-                                id: keyArea
+                                id: keyMa
                                 anchors.fill: parent
-                                onClicked: kb.addChar(modelData)
+                                onClicked: root.appendChar(String(modelData))
                             }
                         }
                     }
                 }
             }
 
-            // Rangee inferieure : Shift, Layout, Espace, Annuler, OK
+            // Ligne basse
             Row {
                 anchors.horizontalCenter: parent.horizontalCenter
                 spacing: 8
-                height: 48
 
                 Rectangle {
-                    width: 96; height: 46; radius: 6
-                    color: kb.upperCase ? appRoot.cAccent : appRoot.cBar
-                    border.color: appRoot.cBorder; border.width: 1
-                    Text { anchors.centerIn: parent; text: "MAJ"; color: kb.upperCase ? "#FFFFFF" : appRoot.cText; font.pixelSize: 15; font.bold: true }
-                    MouseArea { anchors.fill: parent; onClicked: kb.upperCase = !kb.upperCase }
+                    width: 104; height: 50; radius: 7
+                    color: root.isUpper ? (colors ? colors.accent : "#2e9bff") : (colors ? colors.panelAlt : "#172840")
+                    border.width: 1; border.color: colors ? colors.border : "#284463"
+                    Text { anchors.centerIn: parent; text: "SHIFT"; color: root.isUpper ? "#ffffff" : (colors ? colors.text : "#fff"); font.pixelSize: 14; font.bold: true }
+                    MouseArea { anchors.fill: parent; onClicked: root.isUpper = !root.isUpper }
                 }
 
                 Rectangle {
-                    width: 108; height: 46; radius: 6
-                    color: appRoot.cBar
-                    border.color: appRoot.cBorder; border.width: 1
-                    Text { anchors.centerIn: parent; text: kb.azerty ? "AZERTY" : "QWERTY"; color: appRoot.cText; font.pixelSize: 14; font.bold: true }
-                    MouseArea { anchors.fill: parent; onClicked: kb.azerty = !kb.azerty }
+                    width: 280; height: 50; radius: 7
+                    color: spMa.pressed ? (colors ? colors.accent : "#2e9bff") : (colors ? colors.panelAlt : "#172840")
+                    border.width: 1; border.color: colors ? colors.border : "#284463"
+                    Text { anchors.centerIn: parent; text: t("kb_space", "SPACE"); color: colors ? colors.text : "#fff"; font.pixelSize: 14; font.bold: true }
+                    MouseArea { id: spMa; anchors.fill: parent; onClicked: root.appendChar(" ") }
                 }
 
                 Rectangle {
-                    width: 220; height: 46; radius: 6
-                    color: spArea.pressed ? appRoot.cAccent : appRoot.cBar
-                    border.color: appRoot.cBorder; border.width: 1
-                    Text { anchors.centerIn: parent; text: "SPACE"; color: spArea.pressed ? "#FFFFFF" : appRoot.cMuted; font.pixelSize: 14; font.bold: true }
-                    MouseArea { id: spArea; anchors.fill: parent; onClicked: kb.addChar(" ") }
+                    width: 104; height: 50; radius: 7
+                    color: colors ? colors.panelAlt : "#172840"
+                    border.width: 1; border.color: colors ? colors.border : "#284463"
+                    Text { anchors.centerIn: parent; text: t("kb_del", "DEL"); color: colors ? colors.text : "#fff"; font.pixelSize: 14; font.bold: true }
+                    MouseArea { anchors.fill: parent; onClicked: root.backspace() }
                 }
 
                 Rectangle {
-                    width: 140; height: 46; radius: 6
-                    color: canArea.pressed ? appRoot.cSelected : appRoot.cRowB
-                    border.color: appRoot.cBorder; border.width: 1
-                    Text { anchors.centerIn: parent; text: i18n.t("act_cancel"); color: appRoot.cText; font.pixelSize: 15; font.bold: true }
-                    MouseArea { id: canArea; anchors.fill: parent; onClicked: kb.cancelled() }
-                }
-
-                Rectangle {
-                    width: 150; height: 46; radius: 6
-                    property string trimmed: kb.inputText.replace(/^\s+|\s+$/g, "")
-                    property bool valid: trimmed.length > 0 && trimmed !== "." && trimmed !== ".."
-                    opacity: valid ? 1.0 : 0.45
-                    color: valid ? appRoot.cRwText : appRoot.cRowB
-                    Text { anchors.centerIn: parent; text: i18n.t("kb_ok"); color: "#FFFFFF"; font.pixelSize: 16; font.bold: true }
+                    width: 96; height: 50; radius: 7
+                    color: colors ? colors.dangerBg : "#4a1b1b"
+                    border.width: 1; border.color: colors ? colors.danger : "#e74c3c"
+                    Text { anchors.centerIn: parent; text: t("kb_clr", "CLR"); color: colors ? colors.text : "#fff"; font.pixelSize: 14; font.bold: true }
                     MouseArea {
                         anchors.fill: parent
-                        enabled: parent.valid
-                        onClicked: kb.accepted(parent.trimmed)
+                        onClicked: {
+                            root.inputText = ""
+                            root.validate()
+                        }
                     }
                 }
             }

@@ -6,142 +6,234 @@ Rectangle {
     id: root
     width: 800
     height: 480
+    color: colors.bg
 
-    // --------------------------------------------------------------------------
-    // Configuration & Chemins
-    // --------------------------------------------------------------------------
+    // ---- Config & Chemins ----
     property string modVersion: "1.0"
     property string dataDir: "/fs/images/fmods_mods_data/syncfiles"
+    property string configPath: dataDir + "/config.json"
     property string ipcDir: "/fs/tmpfs/syncfiles"
     property string cmdPath: ipcDir + "/cmd.txt"
     property string statusPath: ipcDir + "/status.json"
-    property string slicePath: ipcDir + "/slice.txt"
 
+    // APP_HIDETITLE="false" -> barre SYNC 3 native occupe ~75 px en haut
+    property int topTitleBarOffset: 75
+
+    // ---- Etat UI & Preferences ----
+    property string themeMode: "auto"     // "auto", "dark", "light"
+    property string sortMode: "name"      // "name", "size"
     property string currentPath: "/fs/images/fmods_mods_data"
-    property int sortMode: 0          // 0=Nom, 1=Taille, 2=Type
-    property bool sortReversed: false
+    property bool currentWritable: false
 
     // Selection & Presse-papier
-    property string selectedPath: ""
-    property string selectedName: ""
-    property bool selectedIsDir: false
-    property string clipboardPath: ""
-    property string clipboardName: ""
-    property string clipboardOp: ""     // "" | "COPY" | "MOVE"
+    property bool hasSelection: false
+    property string selPath: ""
+    property string selName: ""
+    property bool selIsDir: false
+    property var selSize: 0
 
-    // Etat Demon & Stockage
-    property bool daemonBusy: false
-    property bool daemonOnline: false
-    property int daemonPid: 0
-    property int imagesAvailKb: 0
-    property var usbList: []
+    property bool hasClipboard: false
+    property string clipMode: ""          // "copy" ou "cut"
+    property string clipPath: ""
+    property string clipName: ""
+
+    // Etat Demon
+    property var daemonStatus: null
+    property bool daemonAlive: false
+    property int lastDaemonTs: 0
+    property bool busy: false
     property string pendingReqId: ""
     property string pendingAction: ""
+    property string pendingSlicePath: ""
+    property string pendingSliceMode: ""
+    property int reqCounter: 1
+    property int lastPollOkMs: 0
+    property int waitTicks: 0
+
+    // Toast feedback
     property string toastText: ""
-    property bool toastIsError: false
+    property color toastColor: "#2ecc71"
+    property bool toastVisible: false
 
-    // Etat Modales / Visionneuse / Clavier
-    property bool usbPopupOpen: false
-    property bool aboutOpen: false
-    property bool deleteConfirmOpen: false
-    property string kbMode: ""        // "" | "MKDIR" | "RENAME"
-    property string kbInitialText: ""
-
-    // Theme Jour / Nuit
-    property bool sysDayMode: (AL2HMIBridge.globalSource && AL2HMIBridge.globalSource.dayMode) ? true : false
-    property bool isDay: i18n.themeMode === "day" ? true : (i18n.themeMode === "night" ? false : sysDayMode)
-
-    property color cBg:         isDay ? "#E9EEF5" : "#08111E"
-    property color cBar:        isDay ? "#FFFFFF" : "#101E30"
-    property color cRowA:       isDay ? "#FFFFFF" : "#0E1A2B"
-    property color cRowB:       isDay ? "#F4F7FB" : "#132238"
-    property color cSelected:   isDay ? "#D4E8FF" : "#1B4472"
-    property color cBorder:     isDay ? "#C5D2E0" : "#1E3A5A"
-    property color cText:       isDay ? "#132235" : "#F0F6FC"
-    property color cMuted:      isDay ? "#55687E" : "#8CA6C4"
-    property color cAccent:     isDay ? "#0F69D6" : "#2E9BFF"
-    property color cAccentText: "#FFFFFF"
-    property color cRoBg:       isDay ? "#FFF3CD" : "#3A280A"
-    property color cRoText:     isDay ? "#9C6500" : "#FFB838"
-    property color cRwBg:       isDay ? "#D1F2DF" : "#0D3822"
-    property color cRwText:     isDay ? "#157347" : "#2ECC71"
-    property color cDanger:     "#D9383A"
-
-    color: cBg
-
-    SyncFilesI18n {
-        id: i18n
+    // Theme dynamique (Auto -> AL2HMIBridge.globalSource.dayMode)
+    property bool isDayMode: {
+        if (themeMode === "light") return true
+        if (themeMode === "dark") return false
+        try {
+            if (AL2HMIBridge.globalSource && AL2HMIBridge.globalSource.dayMode !== undefined) {
+                return Boolean(AL2HMIBridge.globalSource.dayMode)
+            }
+        } catch (e) {}
+        return false
     }
 
-    // --------------------------------------------------------------------------
-    // Helpers Chemins, Securite UI & Formatage (ES5 strict)
-    // --------------------------------------------------------------------------
-    function normalizePath(p) {
-        if (!p || p.length === 0) return "/"
-        var s = String(p)
+    property var colors: isDayMode ? ({
+        bg: "#eef2f6",
+        panel: "#ffffff",
+        panelAlt: "#e2e8f0",
+        rowA: "#ffffff",
+        rowB: "#f4f7fa",
+        rowSel: "#d6ebff",
+        border: "#c4d0de",
+        text: "#152230",
+        textMuted: "#51657a",
+        accent: "#1976d2",
+        accentText: "#ffffff",
+        rwBg: "#dcf5e7",
+        rwBorder: "#27ae60",
+        rwText: "#166534",
+        roBg: "#fef0d2",
+        roBorder: "#d98a12",
+        roText: "#8a5300",
+        danger: "#c0392b",
+        dangerBg: "#fde4e1",
+        overlay: "#cc0f1b28"
+    }) : ({
+        bg: "#0a1320",
+        panel: "#111e30",
+        panelAlt: "#172840",
+        rowA: "#0e1a2a",
+        rowB: "#132236",
+        rowSel: "#1c436b",
+        border: "#284463",
+        text: "#eef4fb",
+        textMuted: "#8ea6c2",
+        accent: "#2e9bff",
+        accentText: "#ffffff",
+        rwBg: "#133524",
+        rwBorder: "#2ecc71",
+        rwText: "#86efac",
+        roBg: "#3b2a10",
+        roBorder: "#f39c12",
+        roText: "#fbd38d",
+        danger: "#e74c3c",
+        dangerBg: "#4a1b1b",
+        overlay: "#dc060c14"
+    })
+
+    // ---- Helpers Chemins & Securite (miroir de syncfilesd.sh) ----
+
+    function cleanPath(p) {
+        var s = String(p || "")
         while (s.length > 1 && s.charAt(s.length - 1) === "/") {
             s = s.substring(0, s.length - 1)
         }
         return s
     }
 
-    function isUsbPortWritable(path) {
-        var norm = normalizePath(path)
-        for (var i = 0; i < usbList.length; i++) {
-            var u = usbList[i]
-            if (norm === u.path || norm.indexOf(u.path + "/") === 0) {
-                return u.mounted && u.rw
+    function getUsbList() {
+        if (daemonStatus && daemonStatus.storage && daemonStatus.storage.usbs) {
+            return daemonStatus.storage.usbs
+        }
+        return []
+    }
+
+    function getMountedUsbs() {
+        var all = getUsbList()
+        var out = []
+        for (var i = 0; i < all.length; i++) {
+            if (all[i] && all[i].mounted) out.push(all[i])
+        }
+        return out
+    }
+
+    function isUsbPortRw(path) {
+        var all = getUsbList()
+        for (var i = 0; i < all.length; i++) {
+            var u = all[i]
+            if (!u) continue
+            if (path === u.path || path.indexOf(u.path + "/") === 0) {
+                return Boolean(u.mounted && u.rw)
             }
         }
         return false
     }
 
-    function isDirWritable(dirPath) {
-        var p = normalizePath(dirPath)
+    function isWritableDir(path) {
+        var p = cleanPath(path)
         if (p === "/fs/images/fmods_mods_data" || p.indexOf("/fs/images/fmods_mods_data/") === 0) {
             return true
         }
-        if (p.indexOf("/fs/usb0") === 0 || p.indexOf("/fs/usb1") === 0 ||
-            p.indexOf("/fs/usb2") === 0 || p.indexOf("/fs/usb3") === 0) {
-            return isUsbPortWritable(p)
+        return isUsbPortRw(p)
+    }
+
+    function isProtectedSelf(path) {
+        var p = cleanPath(path)
+        if (p === "/fs/images/fmods_mods_data/syncfiles") return true
+        if (p === "/fs/images/fmods_mods_data/syncfiles/syncfilesd.sh") return true
+        if (p === "/fs/images/fmods_mods_data/syncfiles/langs" || p.indexOf("/fs/images/fmods_mods_data/syncfiles/langs/") === 0) return true
+        if (p === "/fs/images/fmods_mods_data/syncfiles/docs" || p.indexOf("/fs/images/fmods_mods_data/syncfiles/docs/") === 0) return true
+        return false
+    }
+
+    function isWritableItem(path) {
+        var p = cleanPath(path)
+        if (isProtectedSelf(p)) return false
+        if (p.indexOf("/fs/images/fmods_mods_data/") === 0) return true
+        for (var i = 0; i < 4; i++) {
+            var up = "/fs/usb" + i
+            if (p.indexOf(up + "/") === 0 && isUsbPortRw(p)) return true
         }
         return false
     }
 
-    function isItemProtectedSelf(itemPath) {
-        var p = normalizePath(itemPath)
-        if (p === dataDir ||
-            p === dataDir + "/syncfilesd.sh" ||
-            p === dataDir + "/langs" || p.indexOf(dataDir + "/langs/") === 0 ||
-            p === dataDir + "/docs" || p.indexOf(dataDir + "/docs/") === 0) {
-            return true
-        }
-        return false
+    function isOtherModData(path) {
+        var p = cleanPath(path)
+        if (p.indexOf("/fs/images/fmods_mods_data/") !== 0) return false
+        if (p.indexOf("/fs/images/fmods_mods_data/syncfiles") === 0) return false
+        return true
     }
 
-    function isItemModifiable(itemPath) {
-        var p = normalizePath(itemPath)
-        if (isItemProtectedSelf(p)) return false
-        if (p === "/fs/images/fmods_mods_data" ||
-            p === "/fs/usb0" || p === "/fs/usb1" || p === "/fs/usb2" || p === "/fs/usb3") {
-            return false
-        }
-        return isDirWritable(p)
+    function canGoUp(path) {
+        var p = cleanPath(path)
+        if (p === "/fs/usb0" || p === "/fs/usb1" || p === "/fs/usb2" || p === "/fs/usb3") return false
+        if (p === "/fs/images" || p === "/fs/mp" || p === "/fs/rwdata") return false
+        return p.lastIndexOf("/") > 0
     }
 
-    function isOtherModFolder(itemPath, isDir) {
-        if (!isDir) return false
-        var p = normalizePath(itemPath)
-        var prefix = "/fs/images/fmods_mods_data/"
-        if (p.indexOf(prefix) !== 0) return false
-        var rest = p.substring(prefix.length)
-        return rest.indexOf("/") < 0 && rest !== "syncfiles"
+    function parentOf(path) {
+        var p = cleanPath(path)
+        var idx = p.lastIndexOf("/")
+        if (idx <= 0) return "/"
+        return p.substring(0, idx)
+    }
+
+    function navigateTo(path) {
+        var p = cleanPath(path)
+        if (!p || p.indexOf("/fs/usb8") === 0) return
+        clearSelection()
+        currentPath = p
+        currentWritable = isWritableDir(p)
+        folderModel.folder = "file://" + p
+    }
+
+    function refreshList() {
+        var p = currentPath
+        folderModel.folder = ""
+        refreshTimer.targetPath = p
+        refreshTimer.restart()
+    }
+
+    function clearSelection() {
+        hasSelection = false
+        selPath = ""
+        selName = ""
+        selIsDir = false
+        selSize = 0
+    }
+
+    function formatSize(bytes) {
+        var b = Number(bytes || 0)
+        if (isNaN(b) || b < 0) return "0 B"
+        if (b < 1024) return b + " B"
+        if (b < 1048576) return (b / 1024).toFixed(1) + " KB"
+        return (b / 1048576).toFixed(2) + " MB"
     }
 
     function getExt(name) {
-        var n = String(name || "").toLowerCase()
-        var idx = n.lastIndexOf(".")
-        return idx >= 0 ? n.substring(idx + 1) : ""
+        var s = String(name || "").toLowerCase()
+        var dot = s.lastIndexOf(".")
+        return (dot >= 0 && dot < s.length - 1) ? s.substring(dot + 1) : ""
     }
 
     function isImageExt(ext) {
@@ -150,290 +242,252 @@ Rectangle {
 
     function isTextExt(ext) {
         return ext === "txt" || ext === "log" || ext === "json" || ext === "qml" ||
-               ext === "sh"  || ext === "md"  || ext === "cfg"  || ext === "ini" ||
-               ext === "conf" || ext === "xml" || ext === "csv"
+               ext === "sh" || ext === "md" || ext === "cfg" || ext === "ini" ||
+               ext === "csv" || ext === "xml" || ext === "conf" || ext === "diag"
     }
 
     function iconForItem(name, isDir) {
         if (isDir) return "assets/folder.png"
         var ext = getExt(name)
         if (isImageExt(ext)) return "assets/file_img.png"
-        if (isTextExt(ext))  return "assets/file_txt.png"
+        if (isTextExt(ext)) return "assets/file_txt.png"
         return "assets/file_other.png"
     }
 
-    function formatBytes(bytes) {
-        var b = Number(bytes) || 0
-        if (b < 1024) return b + " B"
-        if (b < 1048576) return (b / 1024).toFixed(1) + " KB"
-        if (b < 1073741824) return (b / 1048576).toFixed(1) + " MB"
-        return (b / 1073741824).toFixed(2) + " GB"
-    }
-
-    function formatKb(kb) {
-        var k = Number(kb) || 0
-        if (k < 1024) return k + " KB"
-        if (k < 1048576) return (k / 1024).toFixed(0) + " MB"
-        return (k / 1048576).toFixed(2) + " GB"
-    }
-
-    function showToast(msg, isErr) {
+    function showToast(msg, isError) {
         toastText = msg
-        toastIsError = !!isErr
+        toastColor = isError ? colors.danger : colors.rwBorder
+        toastVisible = true
         toastTimer.restart()
     }
 
-    // --------------------------------------------------------------------------
-    // Navigation & Tri
-    // --------------------------------------------------------------------------
-    function navigateTo(path) {
-        var target = normalizePath(path)
-        selectedPath = ""
-        selectedName = ""
-        selectedIsDir = false
-        currentPath = target
-        folderModel.folder = "file://" + target
-    }
-
-    function goParent() {
-        var p = normalizePath(currentPath)
-        if (p === "/fs" || p === "/") return
-        // Bloque au niveau racine securisee des raccourcis
-        if (p === "/fs/mp" || p === "/fs/rwdata" || p === "/fs/images" ||
-            p === "/fs/usb0" || p === "/fs/usb1" || p === "/fs/usb2" || p === "/fs/usb3") {
-            return
+    function collectImagesInFolder() {
+        var list = []
+        for (var i = 0; i < folderModel.count; i++) {
+            var isD = folderModel.get(i, "fileIsDir")
+            if (isD) continue
+            var nm = folderModel.get(i, "fileName")
+            if (isImageExt(getExt(nm))) {
+                list.push({
+                    path: currentPath + "/" + nm,
+                    name: nm,
+                    size: folderModel.get(i, "fileSize")
+                })
+            }
         }
-        var idx = p.lastIndexOf("/")
-        if (idx > 0) {
-            navigateTo(p.substring(0, idx))
-        }
+        return list
     }
 
-    function canGoParent() {
-        var p = normalizePath(currentPath)
-        return !(p === "/fs/mp" || p === "/fs/rwdata" || p === "/fs/images" ||
-                 p === "/fs/usb0" || p === "/fs/usb1" || p === "/fs/usb2" || p === "/fs/usb3" ||
-                 p === "/fs" || p === "/")
-    }
-
-    function refreshFolder() {
-        var saved = currentPath
-        folderModel.folder = ""
-        folderModel.folder = "file://" + saved
-    }
-
-    function cycleSort() {
-        if (sortMode === 0 && !sortReversed) {
-            sortReversed = true
-        } else if (sortMode === 0 && sortReversed) {
-            sortMode = 1; sortReversed = true
-        } else if (sortMode === 1) {
-            sortMode = 2; sortReversed = false
+    function openFile(name, sizeBytes) {
+        var fullPath = currentPath + "/" + name
+        var ext = getExt(name)
+        if (isImageExt(ext)) {
+            var imgs = collectImagesInFolder()
+            var idx = 0
+            for (var i = 0; i < imgs.length; i++) {
+                if (imgs[i].path === fullPath) { idx = i; break }
+            }
+            viewer.openImage(fullPath, name, sizeBytes, imgs, idx)
+        } else if (isTextExt(ext)) {
+            viewer.openText(fullPath, name, sizeBytes)
         } else {
-            sortMode = 0; sortReversed = false
+            // Pour un fichier sans extension connue, selectionner pour action
+            hasSelection = true
+            selPath = fullPath
+            selName = name
+            selIsDir = false
+            selSize = sizeBytes
         }
-        folderModel.sortField = sortMode === 0 ? FolderListModel.Name : (sortMode === 1 ? FolderListModel.Size : FolderListModel.Type)
-        folderModel.sortReversed = sortReversed
     }
 
-    function sortLabel() {
-        var base = sortMode === 0 ? i18n.t("sort_name") : (sortMode === 1 ? i18n.t("sort_size") : i18n.t("sort_type"))
-        return base + (sortReversed ? " v" : " ^")
-    }
+    // ---- Persistance Config (config.json) ----
 
-    function buildBreadcrumbs() {
-        var p = normalizePath(currentPath)
-        var parts = p.split("/")
-        var res = []
-        var acc = ""
-        for (var i = 0; i < parts.length; i++) {
-            if (parts[i].length === 0) continue
-            acc += "/" + parts[i]
-            // On n'expose pas /fs cliquable tout seul pour eviter de sortir des zones
-            if (acc === "/fs") continue
-            res.push({ label: parts[i], path: acc })
-        }
-        return res
-    }
-
-    // --------------------------------------------------------------------------
-    // Client IPC Demon (/fs/tmpfs/syncfiles/)
-    // --------------------------------------------------------------------------
-    function sendDaemonCmd(action, arg1, arg2) {
-        if (daemonBusy) return false
-        var reqId = String(Date.now())
-        pendingReqId = reqId
-        pendingAction = action
-        daemonBusy = true
-
-        var payload = reqId + "\n" + action + "\n" + (arg1 || "") + "\n" + (arg2 || "") + "\n__END__\n"
+    function loadConfig() {
         try {
-            var xhr = new XMLHttpRequest()
-            xhr.open("PUT", "file://" + cmdPath, false)
-            xhr.send(payload)
-            pollTimer.start()
-            return true
-        } catch (e) {
-            daemonBusy = false
-            pendingReqId = ""
-            showToast(i18n.t("ERR_IO"), true)
-            return false
-        }
-    }
-
-    function readDaemonStatus() {
-        try {
-            var xhr = new XMLHttpRequest()
-            xhr.open("GET", "file://" + statusPath, false)
-            xhr.send(null)
-            if ((xhr.status === 0 || xhr.status === 200) && xhr.responseText && xhr.responseText.length > 0) {
-                var st = JSON.parse(xhr.responseText)
-                daemonOnline = true
-                daemonPid = st.pid || 0
-                if (st.storage) {
-                    imagesAvailKb = st.storage.imagesAvailKb || 0
-                    usbList = st.storage.usbs || []
-                }
-
-                if (pendingReqId !== "" && st.reqId === pendingReqId && st.state !== "busy") {
-                    var act = pendingAction
-                    pendingReqId = ""
-                    pendingAction = ""
-                    daemonBusy = false
-                    pollTimer.stop()
-
-                    if (st.state === "error") {
-                        showToast(i18n.t(st.code || "ERR_IO"), true)
-                    } else if (st.state === "done") {
-                        if (act === "READ_HEAD" || act === "READ_TAIL") {
-                            viewer.onSliceLoaded(slicePath, act === "READ_TAIL")
-                        } else if (act === "SCAN") {
-                            handlePostScan()
-                        } else {
-                            if (act === "MOVE") {
-                                clipboardPath = ""
-                                clipboardName = ""
-                                clipboardOp = ""
-                            }
-                            selectedPath = ""
-                            selectedName = ""
-                            refreshFolder()
-                        }
-                    }
-                }
+            var x = new XMLHttpRequest()
+            x.open("GET", "file://" + configPath, false)
+            x.send(null)
+            if ((x.status === 0 || x.status === 200) && x.responseText) {
+                var c = JSON.parse(x.responseText)
+                if (c.langMode) sfI18n.applyMode(c.langMode)
+                if (c.themeMode === "auto" || c.themeMode === "dark" || c.themeMode === "light") themeMode = c.themeMode
+                if (c.sortMode === "name" || c.sortMode === "size") sortMode = c.sortMode
             }
         } catch (e) {}
     }
 
-    property bool openUsbAfterScan: false
+    function saveConfig() {
+        try {
+            var payload = JSON.stringify({
+                langMode: sfI18n.langMode,
+                themeMode: themeMode,
+                sortMode: sortMode
+            })
+            var x = new XMLHttpRequest()
+            x.open("PUT", "file://" + configPath, false)
+            x.send(payload)
+        } catch (e) {}
+    }
 
-    function requestUsbShortcut() {
-        openUsbAfterScan = true
-        if (!sendDaemonCmd("SCAN", "", "")) {
-            openUsbAfterScan = false
+    // ---- Client IPC Demon ----
+
+    function sendCommand(action, arg1, arg2) {
+        if (busy) return
+        reqCounter += 1
+        var rid = String(Date.now()) + "_" + String(reqCounter)
+        var payload = rid + "\n" + action + "\n" + String(arg1 || "") + "\n" + String(arg2 || "") + "\n__END__\n"
+        try {
+            var x = new XMLHttpRequest()
+            x.open("PUT", "file://" + cmdPath, false)
+            x.send(payload)
+            pendingReqId = rid
+            pendingAction = action
+            busy = true
+            waitTicks = 0
+            pollTimer.interval = 350
+        } catch (e) {
+            busy = false
+            showToast(sfI18n.tr("daemon_offline"), true)
         }
     }
 
-    function handlePostScan() {
-        if (!openUsbAfterScan) return
-        openUsbAfterScan = false
+    function pollStatus() {
+        try {
+            var x = new XMLHttpRequest()
+            x.open("GET", "file://" + statusPath, false)
+            x.send(null)
+            if ((x.status === 0 || x.status === 200) && x.responseText) {
+                var st = JSON.parse(x.responseText)
+                daemonStatus = st
+                daemonAlive = true
+                lastPollOkMs = Date.now()
+                currentWritable = isWritableDir(currentPath)
 
-        var mounted = []
-        for (var i = 0; i < usbList.length; i++) {
-            if (usbList[i].mounted) mounted.push(usbList[i])
-        }
-        if (mounted.length === 0) {
-            showToast(i18n.t("usb_none"), true)
-        } else if (mounted.length === 1) {
-            navigateTo(mounted[0].path)
-        } else {
-            usbPopupOpen = true
-        }
-    }
+                if (busy && st.reqId === pendingReqId) {
+                    if (st.state === "done" || st.state === "error") {
+                        var doneAction = pendingAction
+                        busy = false
+                        pendingReqId = ""
+                        pendingAction = ""
+                        pollTimer.interval = 2500
 
-    function openFileInViewer(filePath, fileName, fileSize) {
-        var ext = getExt(fileName)
-        if (isImageExt(ext)) {
-            if (fileSize > 10485760) {
-                showToast(i18n.t("viewer_img_too_big"), true)
-                return
-            }
-            // Construit la liste des images du dossier courant pour navigation Prev/Next
-            var imgs = []
-            var startIdx = 0
-            for (var i = 0; i < folderModel.count; i++) {
-                if (!folderModel.get(i, "fileIsDir")) {
-                    var fn = folderModel.get(i, "fileName")
-                    if (isImageExt(getExt(fn))) {
-                        var fp = normalizePath(currentPath) + "/" + fn
-                        if (fp === filePath) startIdx = imgs.length
-                        imgs.push({ name: fn, path: fp, size: folderModel.get(i, "fileSize") })
+                        if (st.state === "done") {
+                            if (doneAction === "READ_HEAD" || doneAction === "READ_TAIL") {
+                                viewer.loadSlice(pendingSlicePath, pendingSliceMode)
+                            } else {
+                                showToast(sfI18n.tr("ok_" + doneAction, st.message), false)
+                                if (doneAction === "MKDIR" || doneAction === "RENAME" || doneAction === "DELETE" || doneAction === "COPY" || doneAction === "MOVE") {
+                                    if (doneAction === "MOVE" && hasClipboard) hasClipboard = false
+                                    clearSelection()
+                                    refreshList()
+                                }
+                            }
+                        } else {
+                            var errMsg = sfI18n.tr("err_" + st.code, st.message)
+                            showToast(errMsg, true)
+                            if (doneAction === "READ_HEAD" || doneAction === "READ_TAIL") {
+                                viewer.showLoadError(errMsg)
+                            }
+                        }
                     }
                 }
             }
-            viewer.openImage(imgs, startIdx)
-        } else if (isTextExt(ext)) {
-            viewer.openText(filePath, fileName, fileSize)
-        } else {
-            showToast(fileName + " (" + formatBytes(fileSize) + ")", false)
+        } catch (e) {
+            daemonAlive = false
+        }
+
+        if (busy) {
+            waitTicks += 1
+            // Garde anti-blocage si le demon est absent (35 * 350ms ~ 12s)
+            if (waitTicks > 40 && pendingAction !== "COPY" && pendingAction !== "MOVE") {
+                busy = false
+                pendingReqId = ""
+                pendingAction = ""
+                pollTimer.interval = 2500
+                showToast(sfI18n.tr("daemon_offline"), true)
+            }
         }
     }
 
-    // --------------------------------------------------------------------------
-    // Timers & Modele de fichiers
-    // --------------------------------------------------------------------------
+    function openUsbShortcut() {
+        var mounted = getMountedUsbs()
+        if (mounted.length === 0) {
+            showToast(sfI18n.tr("label_no_usb"), true)
+            sendCommand("SCAN", "", "")
+        } else if (mounted.length === 1) {
+            navigateTo(mounted[0].path)
+        } else {
+            dialogs.openUsbPicker(mounted)
+        }
+    }
+
+    // ---- Composants Internes ----
+
+    SyncFilesI18n {
+        id: sfI18n
+    }
+
     FolderListModel {
         id: folderModel
-        folder: "file://" + root.currentPath
+        folder: "file:///fs/images/fmods_mods_data"
         showDirs: true
         showFiles: true
         showDirsFirst: true
         showDotAndDotDot: false
         showHidden: true
-        sortField: FolderListModel.Name
-        sortReversed: false
+        sortField: sortMode === "size" ? FolderListModel.Size : FolderListModel.Name
+    }
+
+    Timer {
+        id: refreshTimer
+        property string targetPath: ""
+        interval: 60
+        repeat: false
+        onTriggered: {
+            folderModel.folder = "file://" + targetPath
+        }
     }
 
     Timer {
         id: pollTimer
-        interval: 250
+        interval: 2500
         repeat: true
-        running: false
-        onTriggered: root.readDaemonStatus()
+        running: true
+        onTriggered: root.pollStatus()
     }
 
     Timer {
         id: toastTimer
-        interval: 3200
+        interval: 3000
         repeat: false
-        onTriggered: root.toastText = ""
+        onTriggered: root.toastVisible = false
     }
 
-    Component.onCompleted: {
-        readDaemonStatus()
-        sendDaemonCmd("SCAN", "", "")
-    }
-
-    // --------------------------------------------------------------------------
-    // Zone utile : 800 x 406 px sous la barre titre native Ford (APP_HIDETITLE=false)
-    // --------------------------------------------------------------------------
+    // ---- Zone Utile (sous la barre SYNC 3 de 75 px) ----
     Item {
-        id: mainArea
-        anchors.fill: parent
-        anchors.topMargin: 74
+        id: workspace
+        anchors.top: parent.top
+        anchors.topMargin: root.topTitleBarOffset
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
 
-        // ======================================================================
-        // LIGNE 1 : Barre Raccourcis + Badge RO/RW + A propos (46 px)
-        // ======================================================================
+        // --- Ligne 1 : Raccourcis + Badge RO/RW + A propos (46 px) ---
         Rectangle {
-            id: topShortcutsBar
+            id: shortcutBar
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.right: parent.right
             height: 46
-            color: root.cBar
-            border.color: root.cBorder
-            border.width: 1
+            color: colors.panel
+
+            Rectangle {
+                anchors.bottom: parent.bottom
+                anchors.left: parent.left
+                anchors.right: parent.right
+                height: 1
+                color: colors.border
+            }
 
             Row {
                 anchors.left: parent.left
@@ -441,549 +495,501 @@ Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 6
 
-                Repeater {
-                    model: [
-                        { id: "usb",  label: i18n.t("shortcut_usb"),  icon: "assets/usb.png" },
-                        { id: "mods", label: i18n.t("shortcut_mods"), icon: "assets/folder.png" },
-                        { id: "mp",   label: i18n.t("shortcut_mp"),   icon: "assets/lock_ro.png" },
-                        { id: "rw",   label: i18n.t("shortcut_rw"),   icon: "assets/lock_ro.png" }
-                    ]
+                // USB
+                Rectangle {
+                    width: 84
+                    height: 36
+                    radius: 8
+                    color: (root.currentPath.indexOf("/fs/usb") === 0) ? colors.accent : colors.panelAlt
+                    border.width: 1
+                    border.color: (root.currentPath.indexOf("/fs/usb") === 0) ? colors.accent : colors.border
 
-                    Rectangle {
-                        height: 34
-                        width: scRow.implicitWidth + 18
-                        radius: 6
-                        property bool active: (modelData.id === "usb"  && root.currentPath.indexOf("/fs/usb") === 0) ||
-                                              (modelData.id === "mods" && root.currentPath.indexOf("/fs/images/fmods_mods_data") === 0) ||
-                                              (modelData.id === "mp"   && root.currentPath.indexOf("/fs/mp") === 0) ||
-                                              (modelData.id === "rw"   && root.currentPath.indexOf("/fs/rwdata") === 0)
-                        color: scArea.pressed ? root.cSelected : (active ? root.cAccent : root.cRowB)
-                        border.color: active ? root.cAccent : root.cBorder
-                        border.width: 1
-
-                        Row {
-                            id: scRow
-                            anchors.centerIn: parent
-                            spacing: 5
-                            Image {
-                                source: modelData.icon
-                                width: 18; height: 18
-                                anchors.verticalCenter: parent.verticalCenter
-                            }
-                            Text {
-                                text: modelData.label
-                                color: active ? root.cAccentText : root.cText
-                                font.pixelSize: 15
-                                font.bold: true
-                                anchors.verticalCenter: parent.verticalCenter
-                            }
-                        }
-
-                        MouseArea {
-                            id: scArea
-                            anchors.fill: parent
-                            onClicked: {
-                                if (modelData.id === "usb") root.requestUsbShortcut()
-                                else if (modelData.id === "mods") root.navigateTo("/fs/images/fmods_mods_data")
-                                else if (modelData.id === "mp") root.navigateTo("/fs/mp")
-                                else if (modelData.id === "rw") root.navigateTo("/fs/rwdata")
-                            }
+                    Row {
+                        anchors.centerIn: parent
+                        spacing: 4
+                        Image { width: 18; height: 18; source: "assets/usb.png"; anchors.verticalCenter: parent.verticalCenter }
+                        Text {
+                            text: sfI18n.tr("shortcut_usb")
+                            color: (root.currentPath.indexOf("/fs/usb") === 0) ? colors.accentText : colors.text
+                            font.pixelSize: 14
+                            font.bold: true
+                            anchors.verticalCenter: parent.verticalCenter
                         }
                     }
+                    MouseArea { anchors.fill: parent; onClicked: root.openUsbShortcut() }
+                }
+
+                // Mods Data
+                Rectangle {
+                    width: 84
+                    height: 36
+                    radius: 8
+                    color: (root.currentPath.indexOf("/fs/images/fmods_mods_data") === 0) ? colors.accent : colors.panelAlt
+                    border.width: 1
+                    border.color: (root.currentPath.indexOf("/fs/images/fmods_mods_data") === 0) ? colors.accent : colors.border
+                    Text {
+                        anchors.centerIn: parent
+                        text: sfI18n.tr("shortcut_mods")
+                        color: (root.currentPath.indexOf("/fs/images/fmods_mods_data") === 0) ? colors.accentText : colors.text
+                        font.pixelSize: 14
+                        font.bold: true
+                    }
+                    MouseArea { anchors.fill: parent; onClicked: root.navigateTo("/fs/images/fmods_mods_data") }
+                }
+
+                // /fs/mp (RO)
+                Rectangle {
+                    width: 72
+                    height: 36
+                    radius: 8
+                    color: (root.currentPath.indexOf("/fs/mp") === 0) ? colors.roBg : colors.panelAlt
+                    border.width: 1
+                    border.color: (root.currentPath.indexOf("/fs/mp") === 0) ? colors.roBorder : colors.border
+                    Text {
+                        anchors.centerIn: parent
+                        text: sfI18n.tr("shortcut_mp")
+                        color: (root.currentPath.indexOf("/fs/mp") === 0) ? colors.roText : colors.text
+                        font.pixelSize: 14
+                        font.bold: true
+                    }
+                    MouseArea { anchors.fill: parent; onClicked: root.navigateTo("/fs/mp") }
+                }
+
+                // /fs/rwdata (RO)
+                Rectangle {
+                    width: 92
+                    height: 36
+                    radius: 8
+                    color: (root.currentPath.indexOf("/fs/rwdata") === 0) ? colors.roBg : colors.panelAlt
+                    border.width: 1
+                    border.color: (root.currentPath.indexOf("/fs/rwdata") === 0) ? colors.roBorder : colors.border
+                    Text {
+                        anchors.centerIn: parent
+                        text: sfI18n.tr("shortcut_rwdata")
+                        color: (root.currentPath.indexOf("/fs/rwdata") === 0) ? colors.roText : colors.text
+                        font.pixelSize: 14
+                        font.bold: true
+                    }
+                    MouseArea { anchors.fill: parent; onClicked: root.navigateTo("/fs/rwdata") }
                 }
             }
 
-            // Badge securite RO / RW + Bouton A propos a droite
             Row {
                 anchors.right: parent.right
                 anchors.rightMargin: 8
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 8
 
+                // Badge RO / RW
                 Rectangle {
-                    property bool writable: root.isDirWritable(root.currentPath)
-                    height: 30
-                    width: rwBadgeRow.implicitWidth + 16
-                    radius: 15
-                    color: writable ? root.cRwBg : root.cRoBg
-                    border.color: writable ? root.cRwText : root.cRoText
+                    width: badgeRow.implicitWidth + 18
+                    height: 32
+                    radius: 16
+                    color: root.currentWritable ? colors.rwBg : colors.roBg
                     border.width: 1
+                    border.color: root.currentWritable ? colors.rwBorder : colors.roBorder
 
                     Row {
-                        id: rwBadgeRow
+                        id: badgeRow
                         anchors.centerIn: parent
                         spacing: 5
                         Image {
+                            width: 16
+                            height: 16
                             source: "assets/lock_ro.png"
-                            width: 15; height: 15
-                            visible: !parent.parent.writable
+                            visible: !root.currentWritable
                             anchors.verticalCenter: parent.verticalCenter
                         }
                         Text {
-                            text: parent.parent.writable ? i18n.t("badge_rw") : i18n.t("badge_ro")
-                            color: parent.parent.writable ? root.cRwText : root.cRoText
-                            font.pixelSize: 13
+                            text: root.currentWritable ? sfI18n.tr("badge_rw") : sfI18n.tr("badge_ro")
+                            color: root.currentWritable ? colors.rwText : colors.roText
+                            font.pixelSize: 12
                             font.bold: true
                             anchors.verticalCenter: parent.verticalCenter
                         }
                     }
                 }
 
+                // Bouton A propos / Reglages
                 Rectangle {
-                    height: 34
-                    width: aboutLbl.implicitWidth + 20
-                    radius: 6
-                    color: aboutArea.pressed ? root.cSelected : root.cRowB
-                    border.color: root.cBorder
+                    width: 82
+                    height: 36
+                    radius: 8
+                    color: colors.panelAlt
                     border.width: 1
-
+                    border.color: colors.border
                     Text {
-                        id: aboutLbl
                         anchors.centerIn: parent
-                        text: i18n.t("shortcut_about")
-                        color: root.cText
+                        text: sfI18n.tr("shortcut_about")
+                        color: colors.text
                         font.pixelSize: 14
                         font.bold: true
                     }
-
                     MouseArea {
-                        id: aboutArea
                         anchors.fill: parent
-                        onClicked: {
-                            root.readDaemonStatus()
-                            root.aboutOpen = true
-                        }
+                        onClicked: dialogs.openAbout()
                     }
                 }
             }
         }
 
-        // ======================================================================
-        // LIGNE 2 : Parent + Fil d'Ariane + Tri + Nouveau Dossier (42 px)
-        // ======================================================================
+        // --- Ligne 2 : Navigation & Outils (42 px) ---
         Rectangle {
             id: navBar
-            anchors.top: topShortcutsBar.bottom
+            anchors.top: shortcutBar.bottom
             anchors.left: parent.left
             anchors.right: parent.right
             height: 42
-            color: root.cRowB
-            border.color: root.cBorder
-            border.width: 1
+            color: colors.bg
 
             Rectangle {
-                id: parentBtn
+                anchors.bottom: parent.bottom
+                anchors.left: parent.left
+                anchors.right: parent.right
+                height: 1
+                color: colors.border
+            }
+
+            Rectangle {
+                id: upBtn
                 anchors.left: parent.left
                 anchors.leftMargin: 8
                 anchors.verticalCenter: parent.verticalCenter
+                width: 68
                 height: 32
-                width: 78
-                radius: 6
-                opacity: root.canGoParent() ? 1.0 : 0.4
-                color: parentArea.pressed ? root.cSelected : root.cBar
-                border.color: root.cBorder
+                radius: 7
+                color: root.canGoUp(root.currentPath) ? colors.panelAlt : "transparent"
                 border.width: 1
+                border.color: colors.border
+                opacity: root.canGoUp(root.currentPath) ? 1.0 : 0.4
 
                 Text {
                     anchors.centerIn: parent
-                    text: "< " + i18n.t("btn_parent")
-                    color: root.cText
-                    font.pixelSize: 14
+                    text: "< " + sfI18n.tr("btn_up")
+                    color: colors.text
+                    font.pixelSize: 13
                     font.bold: true
                 }
-
                 MouseArea {
-                    id: parentArea
                     anchors.fill: parent
-                    enabled: root.canGoParent()
-                    onClicked: root.goParent()
+                    enabled: root.canGoUp(root.currentPath)
+                    onClicked: root.navigateTo(root.parentOf(root.currentPath))
                 }
             }
 
-            // Fil d'Ariane scrollable horizontalement
-            Flickable {
-                id: crumbFlick
-                anchors.left: parentBtn.right
-                anchors.leftMargin: 8
-                anchors.right: toolsRow.left
-                anchors.rightMargin: 8
+            Text {
+                id: pathLabel
+                anchors.left: upBtn.right
+                anchors.leftMargin: 10
+                anchors.right: toolRow.left
+                anchors.rightMargin: 10
                 anchors.verticalCenter: parent.verticalCenter
-                height: 32
-                clip: true
-                contentWidth: crumbRow.width
-                contentHeight: 32
-                flickableDirection: Flickable.HorizontalFlick
-
-                Row {
-                    id: crumbRow
-                    height: 32
-                    spacing: 4
-
-                    Repeater {
-                        model: root.buildBreadcrumbs()
-                        Row {
-                            spacing: 4
-                            height: 32
-                            Text {
-                                text: "/"
-                                color: root.cMuted
-                                font.pixelSize: 14
-                                anchors.verticalCenter: parent.verticalCenter
-                                visible: index > 0
-                            }
-                            Rectangle {
-                                height: 28
-                                width: Math.min(180, cTxt.implicitWidth + 14)
-                                radius: 4
-                                anchors.verticalCenter: parent.verticalCenter
-                                color: cArea.pressed ? root.cSelected : "transparent"
-                                Text {
-                                    id: cTxt
-                                    anchors.centerIn: parent
-                                    width: parent.width - 8
-                                    elide: Text.ElideMiddle
-                                    horizontalAlignment: Text.AlignHCenter
-                                    text: modelData.label
-                                    color: (modelData.path === root.currentPath) ? root.cAccent : root.cText
-                                    font.pixelSize: 14
-                                    font.bold: modelData.path === root.currentPath
-                                }
-                                MouseArea {
-                                    id: cArea
-                                    anchors.fill: parent
-                                    onClicked: root.navigateTo(modelData.path)
-                                }
-                            }
-                        }
-                    }
-                }
+                text: root.currentPath
+                color: colors.textMuted
+                font.pixelSize: 13
+                elide: Text.ElideLeft
             }
 
             Row {
-                id: toolsRow
+                id: toolRow
                 anchors.right: parent.right
                 anchors.rightMargin: 8
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 6
 
                 Rectangle {
+                    width: 68
                     height: 32
-                    width: sortTxt.implicitWidth + 16
-                    radius: 6
-                    color: sortArea.pressed ? root.cSelected : root.cBar
-                    border.color: root.cBorder
+                    radius: 7
+                    color: colors.panelAlt
                     border.width: 1
+                    border.color: colors.border
                     Text {
-                        id: sortTxt
                         anchors.centerIn: parent
-                        text: root.sortLabel()
-                        color: root.cText
+                        text: root.sortMode === "name" ? sfI18n.tr("btn_sort_name") : sfI18n.tr("btn_sort_size")
+                        color: colors.text
                         font.pixelSize: 13
                         font.bold: true
                     }
                     MouseArea {
-                        id: sortArea
-                        anchors.fill: parent
-                        onClicked: root.cycleSort()
-                    }
-                }
-
-                Rectangle {
-                    height: 32
-                    width: refTxt.implicitWidth + 16
-                    radius: 6
-                    color: refArea.pressed ? root.cSelected : root.cBar
-                    border.color: root.cBorder
-                    border.width: 1
-                    Text {
-                        id: refTxt
-                        anchors.centerIn: parent
-                        text: i18n.t("btn_refresh")
-                        color: root.cText
-                        font.pixelSize: 13
-                        font.bold: true
-                    }
-                    MouseArea {
-                        id: refArea
                         anchors.fill: parent
                         onClicked: {
-                            root.refreshFolder()
-                            root.sendDaemonCmd("SCAN", "", "")
+                            root.sortMode = (root.sortMode === "name") ? "size" : "name"
+                            root.saveConfig()
                         }
                     }
                 }
 
                 Rectangle {
-                    property bool canMkdir: root.isDirWritable(root.currentPath)
+                    width: 62
                     height: 32
-                    width: mkTxt.implicitWidth + 18
-                    radius: 6
-                    opacity: canMkdir ? 1.0 : 0.4
-                    color: mkArea.pressed ? root.cSelected : (canMkdir ? root.cAccent : root.cBar)
-                    border.color: canMkdir ? root.cAccent : root.cBorder
+                    radius: 7
+                    color: colors.panelAlt
                     border.width: 1
+                    border.color: colors.border
                     Text {
-                        id: mkTxt
                         anchors.centerIn: parent
-                        text: i18n.t("btn_new_folder")
-                        color: parent.canMkdir ? root.cAccentText : root.cMuted
+                        text: sfI18n.tr("btn_refresh")
+                        color: colors.text
                         font.pixelSize: 13
                         font.bold: true
                     }
                     MouseArea {
-                        id: mkArea
                         anchors.fill: parent
-                        enabled: parent.canMkdir
                         onClicked: {
-                            root.kbInitialText = ""
-                            root.kbMode = "MKDIR"
+                            root.refreshList()
+                            root.sendCommand("SCAN", "", "")
                         }
+                    }
+                }
+
+                Rectangle {
+                    width: 96
+                    height: 32
+                    radius: 7
+                    color: root.currentWritable ? colors.accent : colors.panelAlt
+                    border.width: 1
+                    border.color: root.currentWritable ? colors.accent : colors.border
+                    opacity: root.currentWritable ? 1.0 : 0.38
+                    Text {
+                        anchors.centerIn: parent
+                        text: sfI18n.tr("btn_new_folder")
+                        color: root.currentWritable ? colors.accentText : colors.textMuted
+                        font.pixelSize: 13
+                        font.bold: true
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        enabled: root.currentWritable
+                        onClicked: keyboard.open(sfI18n.tr("dlg_mkdir_title"), "", "mkdir", root.currentPath)
                     }
                 }
             }
         }
 
-        // ======================================================================
-        // ZONE CENTRALE : Liste Fichiers Tactile (lignes 52 px)
-        // ======================================================================
+        // --- Liste principale des fichiers/dossiers ---
         ListView {
             id: fileList
             anchors.top: navBar.bottom
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.bottom: contextBar.visible ? contextBar.top : parent.bottom
+            anchors.bottom: bottomActionBar.visible ? bottomActionBar.top : parent.bottom
             clip: true
             model: folderModel
+            boundsBehavior: Flickable.StopAtBounds
 
             delegate: Rectangle {
                 id: rowItem
                 width: fileList.width
                 height: 52
-                property string itemPath: root.normalizePath(root.currentPath) + "/" + fileName
-                property bool isSelected: root.selectedPath === itemPath
-                color: isSelected ? root.cSelected : (index % 2 === 0 ? root.cRowA : root.cRowB)
+                property bool isSelectedRow: root.hasSelection && root.selPath === (root.currentPath + "/" + model.fileName)
+                color: isSelectedRow ? colors.rowSel : (index % 2 === 0 ? colors.rowA : colors.rowB)
 
                 Rectangle {
                     anchors.bottom: parent.bottom
                     anchors.left: parent.left
                     anchors.right: parent.right
                     height: 1
-                    color: root.cBorder
-                }
-
-                // Zone principale : Tap pour ouvrir dossier ou visionneuse
-                MouseArea {
-                    anchors.top: parent.top
-                    anchors.bottom: parent.bottom
-                    anchors.left: parent.left
-                    anchors.right: selectBtn.left
-                    onClicked: {
-                        if (fileIsDir) {
-                            root.navigateTo(rowItem.itemPath)
-                        } else {
-                            root.openFileInViewer(rowItem.itemPath, fileName, fileSize)
-                        }
-                    }
+                    color: colors.border
+                    opacity: 0.45
                 }
 
                 Image {
-                    id: typeIcon
+                    id: rowIcon
                     anchors.left: parent.left
                     anchors.leftMargin: 12
                     anchors.verticalCenter: parent.verticalCenter
                     width: 30
                     height: 30
-                    source: root.iconForItem(fileName, fileIsDir)
+                    source: root.iconForItem(model.fileName, model.fileIsDir)
                 }
 
-                Text {
-                    id: nameLabel
-                    anchors.left: typeIcon.right
+                Column {
+                    anchors.left: rowIcon.right
                     anchors.leftMargin: 12
-                    anchors.right: metaLabel.left
-                    anchors.rightMargin: 10
+                    anchors.right: rowMenuBtn.left
+                    anchors.rightMargin: 8
                     anchors.verticalCenter: parent.verticalCenter
-                    text: fileName
-                    color: root.cText
-                    font.pixelSize: 18
-                    font.bold: fileIsDir
-                    elide: Text.ElideRight
+                    spacing: 2
+
+                    Text {
+                        width: parent.width
+                        text: model.fileName
+                        color: colors.text
+                        font.pixelSize: 16
+                        font.bold: model.fileIsDir
+                        elide: Text.ElideMiddle
+                    }
+
+                    Text {
+                        width: parent.width
+                        text: model.fileIsDir ? sfI18n.tr("label_folder") : root.formatSize(model.fileSize)
+                        color: colors.textMuted
+                        font.pixelSize: 12
+                    }
                 }
 
-                Text {
-                    id: metaLabel
-                    anchors.right: selectBtn.left
-                    anchors.rightMargin: 12
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: fileIsDir ? i18n.t("folder_label") : root.formatBytes(fileSize)
-                    color: root.cMuted
-                    font.pixelSize: 14
+                // Zone tap principale -> ouvrir dossier ou visionneuse
+                MouseArea {
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    anchors.left: parent.left
+                    anchors.right: rowMenuBtn.left
+                    onClicked: {
+                        if (model.fileIsDir) {
+                            root.navigateTo(root.currentPath + "/" + model.fileName)
+                        } else {
+                            root.openFile(model.fileName, model.fileSize)
+                        }
+                    }
                 }
 
-                // Bouton tactile explicite a droite pour selectionner / agir
+                // Gros bouton selection tactile [...]
                 Rectangle {
-                    id: selectBtn
+                    id: rowMenuBtn
                     anchors.right: parent.right
-                    anchors.rightMargin: 10
+                    anchors.rightMargin: 8
                     anchors.verticalCenter: parent.verticalCenter
-                    width: 92
-                    height: 36
-                    radius: 6
-                    color: rowItem.isSelected ? root.cAccent : (selArea.pressed ? root.cSelected : root.cBar)
-                    border.color: rowItem.isSelected ? root.cAccent : root.cBorder
+                    width: 56
+                    height: 40
+                    radius: 8
+                    color: rowItem.isSelectedRow ? colors.accent : colors.panelAlt
                     border.width: 1
+                    border.color: rowItem.isSelectedRow ? colors.accent : colors.border
 
                     Text {
                         anchors.centerIn: parent
-                        text: rowItem.isSelected ? i18n.t("act_cancel") : i18n.t("act_btn")
-                        color: rowItem.isSelected ? root.cAccentText : root.cText
-                        font.pixelSize: 14
+                        text: rowItem.isSelectedRow ? "OK" : "..."
+                        color: rowItem.isSelectedRow ? colors.accentText : colors.text
+                        font.pixelSize: 15
                         font.bold: true
                     }
 
                     MouseArea {
-                        id: selArea
                         anchors.fill: parent
                         onClicked: {
-                            if (rowItem.isSelected) {
-                                root.selectedPath = ""
-                                root.selectedName = ""
-                                root.selectedIsDir = false
+                            var fullP = root.currentPath + "/" + model.fileName
+                            if (rowItem.isSelectedRow) {
+                                root.clearSelection()
                             } else {
-                                root.selectedPath = rowItem.itemPath
-                                root.selectedName = fileName
-                                root.selectedIsDir = fileIsDir
+                                root.hasSelection = true
+                                root.selPath = fullP
+                                root.selName = model.fileName
+                                root.selIsDir = model.fileIsDir
+                                root.selSize = model.fileSize
                             }
                         }
                     }
                 }
-            }
-
-            // Etat dossier vide
-            Text {
-                anchors.centerIn: parent
-                visible: folderModel.count === 0
-                text: i18n.t("empty_folder")
-                color: root.cMuted
-                font.pixelSize: 18
             }
         }
 
-        // ======================================================================
-        // BARRE BASSE CONTEXTUELLE (Selection OU Presse-papier) (52 px)
-        // ======================================================================
+        // Etat vide
+        Text {
+            anchors.centerIn: fileList
+            text: sfI18n.tr("label_empty")
+            color: colors.textMuted
+            font.pixelSize: 16
+            visible: folderModel.count === 0
+        }
+
+        // --- Barre d'actions basse contextuelle (50 px) ---
         Rectangle {
-            id: contextBar
-            anchors.bottom: parent.bottom
+            id: bottomActionBar
             anchors.left: parent.left
             anchors.right: parent.right
+            anchors.bottom: parent.bottom
             height: 52
-            visible: root.selectedPath !== "" || root.clipboardPath !== ""
-            color: root.cBar
-            border.color: root.cAccent
-            border.width: 1
+            color: colors.panel
+            visible: root.hasSelection || root.hasClipboard
 
-            // Mode 1 : Actions sur element selectionne
-            Item {
-                anchors.fill: parent
-                visible: root.selectedPath !== ""
+            Rectangle {
+                anchors.top: parent.top
+                anchors.left: parent.left
+                anchors.right: parent.right
+                height: 1
+                color: colors.accent
+            }
 
-                property bool canModify: root.isItemModifiable(root.selectedPath)
+            // Mode Selection active
+            Row {
+                anchors.centerIn: parent
+                spacing: 8
+                visible: root.hasSelection
 
-                Text {
-                    anchors.left: parent.left
-                    anchors.leftMargin: 10
-                    anchors.right: selActionsRow.left
-                    anchors.rightMargin: 10
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: root.selectedName
-                    color: root.cText
-                    font.pixelSize: 15
-                    font.bold: true
-                    elide: Text.ElideMiddle
+                property bool canModifySel: root.isWritableItem(root.selPath)
+
+                Rectangle {
+                    width: 112; height: 38; radius: 8
+                    color: colors.panelAlt; border.width: 1; border.color: colors.border
+                    Text { anchors.centerIn: parent; text: sfI18n.tr("btn_copy"); color: colors.text; font.pixelSize: 14; font.bold: true }
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: {
+                            root.hasClipboard = true
+                            root.clipMode = "copy"
+                            root.clipPath = root.selPath
+                            root.clipName = root.selName
+                            root.clearSelection()
+                        }
+                    }
                 }
 
-                Row {
-                    id: selActionsRow
-                    anchors.right: parent.right
-                    anchors.rightMargin: 8
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: 6
-
-                    // COPIER (autorise meme depuis une zone RO !)
-                    Rectangle {
-                        height: 36; width: 90; radius: 6
-                        color: cpArea.pressed ? root.cSelected : root.cAccent
-                        Text { anchors.centerIn: parent; text: i18n.t("act_copy"); color: root.cAccentText; font.pixelSize: 14; font.bold: true }
-                        MouseArea {
-                            id: cpArea
-                            anchors.fill: parent
-                            onClicked: {
-                                root.clipboardPath = root.selectedPath
-                                root.clipboardName = root.selectedName
-                                root.clipboardOp = "COPY"
-                                root.selectedPath = ""
-                                root.selectedName = ""
-                            }
+                Rectangle {
+                    width: 112; height: 38; radius: 8
+                    color: colors.panelAlt; border.width: 1; border.color: colors.border
+                    opacity: parent.canModifySel ? 1.0 : 0.35
+                    Text { anchors.centerIn: parent; text: sfI18n.tr("btn_cut"); color: colors.text; font.pixelSize: 14; font.bold: true }
+                    MouseArea {
+                        anchors.fill: parent
+                        enabled: parent.parent.canModifySel
+                        onClicked: {
+                            root.hasClipboard = true
+                            root.clipMode = "cut"
+                            root.clipPath = root.selPath
+                            root.clipName = root.selName
+                            root.clearSelection()
                         }
                     }
+                }
 
-                    // COUPER (zone RW uniquement)
-                    Rectangle {
-                        height: 36; width: 86; radius: 6
-                        visible: parent.parent.canModify
-                        color: cutArea.pressed ? root.cSelected : root.cRowB
-                        border.color: root.cBorder; border.width: 1
-                        Text { anchors.centerIn: parent; text: i18n.t("act_cut"); color: root.cText; font.pixelSize: 14; font.bold: true }
-                        MouseArea {
-                            id: cutArea
-                            anchors.fill: parent
-                            onClicked: {
-                                root.clipboardPath = root.selectedPath
-                                root.clipboardName = root.selectedName
-                                root.clipboardOp = "MOVE"
-                                root.selectedPath = ""
-                                root.selectedName = ""
-                            }
-                        }
+                Rectangle {
+                    width: 120; height: 38; radius: 8
+                    color: colors.panelAlt; border.width: 1; border.color: colors.border
+                    opacity: parent.canModifySel ? 1.0 : 0.35
+                    Text { anchors.centerIn: parent; text: sfI18n.tr("btn_rename"); color: colors.text; font.pixelSize: 14; font.bold: true }
+                    MouseArea {
+                        anchors.fill: parent
+                        enabled: parent.parent.canModifySel
+                        onClicked: keyboard.open(sfI18n.tr("dlg_rename_title"), root.selName, "rename", root.selPath)
                     }
+                }
 
-                    // RENOMMER (zone RW uniquement)
-                    Rectangle {
-                        height: 36; width: 102; radius: 6
-                        visible: parent.parent.canModify
-                        color: renArea.pressed ? root.cSelected : root.cRowB
-                        border.color: root.cBorder; border.width: 1
-                        Text { anchors.centerIn: parent; text: i18n.t("act_rename"); color: root.cText; font.pixelSize: 14; font.bold: true }
-                        MouseArea {
-                            id: renArea
-                            anchors.fill: parent
-                            onClicked: {
-                                root.kbInitialText = root.selectedName
-                                root.kbMode = "RENAME"
-                            }
-                        }
+                Rectangle {
+                    width: 124; height: 38; radius: 8
+                    color: parent.canModifySel ? colors.danger : colors.panelAlt
+                    border.width: 1; border.color: parent.canModifySel ? colors.danger : colors.border
+                    opacity: parent.canModifySel ? 1.0 : 0.35
+                    Text { anchors.centerIn: parent; text: sfI18n.tr("btn_delete"); color: parent.parent.canModifySel ? "#ffffff" : colors.textMuted; font.pixelSize: 14; font.bold: true }
+                    MouseArea {
+                        anchors.fill: parent
+                        enabled: parent.parent.canModifySel
+                        onClicked: dialogs.openDelete(root.selPath, root.selName, root.selIsDir, root.isOtherModData(root.selPath))
                     }
+                }
 
-                    // SUPPRIMER (zone RW uniquement + confirmation obligatoire)
-                    Rectangle {
-                        height: 36; width: 104; radius: 6
-                        visible: parent.parent.canModify
-                        color: root.cDanger
-                        Text { anchors.centerIn: parent; text: i18n.t("act_delete"); color: "#FFFFFF"; font.pixelSize: 14; font.bold: true }
-                        MouseArea {
-                            anchors.fill: parent
-                            onClicked: root.deleteConfirmOpen = true
-                        }
-                    }
+                Rectangle {
+                    width: 96; height: 38; radius: 8
+                    color: colors.panelAlt; border.width: 1; border.color: colors.border
+                    Text { anchors.centerIn: parent; text: sfI18n.tr("btn_cancel"); color: colors.text; font.pixelSize: 14 }
+                    MouseArea { anchors.fill: parent; onClicked: root.clearSelection() }
                 }
             }
 
-            // Mode 2 : Presse-papier actif (Coller ici)
+            // Mode Presse-papier actif
             Item {
                 anchors.fill: parent
-                visible: root.selectedPath === "" && root.clipboardPath !== ""
-                property bool canPasteHere: root.isDirWritable(root.currentPath)
+                visible: !root.hasSelection && root.hasClipboard
 
                 Text {
                     anchors.left: parent.left
@@ -991,9 +997,9 @@ Rectangle {
                     anchors.right: clipBtns.left
                     anchors.rightMargin: 10
                     anchors.verticalCenter: parent.verticalCenter
-                    text: (root.clipboardOp === "MOVE" ? i18n.t("clip_move") : i18n.t("clip_copy")) + " " + root.clipboardName
-                    color: root.cText
-                    font.pixelSize: 15
+                    text: root.clipMode === "cut" ? sfI18n.trf("label_clipboard_cut", root.clipName) : sfI18n.trf("label_clipboard_copy", root.clipName)
+                    color: colors.text
+                    font.pixelSize: 14
                     font.bold: true
                     elide: Text.ElideMiddle
                 }
@@ -1001,48 +1007,41 @@ Rectangle {
                 Row {
                     id: clipBtns
                     anchors.right: parent.right
-                    anchors.rightMargin: 8
+                    anchors.rightMargin: 10
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 8
 
                     Rectangle {
-                        height: 36; width: 136; radius: 6
-                        opacity: parent.parent.canPasteHere ? 1.0 : 0.45
-                        color: pasteArea.pressed ? root.cSelected : (parent.parent.canPasteHere ? root.cRwText : root.cRowB)
-                        border.color: parent.parent.canPasteHere ? root.cRwText : root.cBorder
-                        border.width: 1
+                        width: 136; height: 38; radius: 8
+                        color: root.currentWritable ? colors.rwBorder : colors.panelAlt
+                        opacity: root.currentWritable ? 1.0 : 0.4
                         Text {
                             anchors.centerIn: parent
-                            text: i18n.t("act_paste")
-                            color: parent.parent.parent.canPasteHere ? "#FFFFFF" : root.cMuted
+                            text: sfI18n.tr("btn_paste")
+                            color: root.currentWritable ? "#0a1912" : colors.textMuted
                             font.pixelSize: 14
                             font.bold: true
                         }
                         MouseArea {
-                            id: pasteArea
                             anchors.fill: parent
+                            enabled: root.currentWritable
                             onClicked: {
-                                if (!parent.parent.parent.canPasteHere) {
-                                    root.showToast(i18n.t("err_ro_zone"), true)
-                                    return
-                                }
-                                root.sendDaemonCmd(root.clipboardOp, root.clipboardPath, root.currentPath)
+                                var act = (root.clipMode === "cut") ? "MOVE" : "COPY"
+                                root.sendCommand(act, root.clipPath, root.currentPath)
                             }
                         }
                     }
 
                     Rectangle {
-                        height: 36; width: 92; radius: 6
-                        color: clrArea.pressed ? root.cSelected : root.cRowB
-                        border.color: root.cBorder; border.width: 1
-                        Text { anchors.centerIn: parent; text: i18n.t("act_clear"); color: root.cText; font.pixelSize: 14; font.bold: true }
+                        width: 88; height: 38; radius: 8
+                        color: colors.panelAlt; border.width: 1; border.color: colors.border
+                        Text { anchors.centerIn: parent; text: sfI18n.tr("btn_clear"); color: colors.text; font.pixelSize: 14 }
                         MouseArea {
-                            id: clrArea
                             anchors.fill: parent
                             onClicked: {
-                                root.clipboardPath = ""
-                                root.clipboardName = ""
-                                root.clipboardOp = ""
+                                root.hasClipboard = false
+                                root.clipPath = ""
+                                root.clipName = ""
                             }
                         }
                     }
@@ -1050,91 +1049,112 @@ Rectangle {
             }
         }
 
-        // ======================================================================
-        // Toast / Overlay Busy
-        // ======================================================================
-        Rectangle {
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: contextBar.visible ? 60 : 14
-            width: Math.min(720, toastLbl.implicitWidth + 36)
-            height: 38
-            radius: 19
-            visible: root.toastText !== ""
-            color: root.toastIsError ? root.cDanger : "#1A2B3C"
-            border.color: root.toastIsError ? "#FF9B9B" : root.cAccent
-            border.width: 1
-            z: 40
-
-            Text {
-                id: toastLbl
-                anchors.centerIn: parent
-                text: root.toastText
-                color: "#FFFFFF"
-                font.pixelSize: 15
-                font.bold: true
-            }
-        }
-
-        Rectangle {
-            anchors.fill: parent
-            color: "#99000000"
-            visible: root.daemonBusy
-            z: 50
-            MouseArea { anchors.fill: parent }
-
-            Rectangle {
-                anchors.centerIn: parent
-                width: 340; height: 96; radius: 12
-                color: root.cBar
-                border.color: root.cAccent; border.width: 2
-                Text {
-                    anchors.centerIn: parent
-                    text: i18n.t("busy_working")
-                    color: root.cText
-                    font.pixelSize: 18
-                    font.bold: true
-                }
-            }
-        }
-
-        // ======================================================================
-        // Composants Etape 3 (Visionneuse, Clavier tactile, Modales)
-        // ======================================================================
+        // --- Overlays : Visionneuse, Clavier, Modales ---
         SyncFilesViewer {
             id: viewer
             anchors.fill: parent
-            appRoot: root
-            i18n: i18n
-            z: 60
+            visible: false
+            colors: root.colors
+            i18n: sfI18n
+            onRequestSlice: {
+                root.pendingSlicePath = path
+                root.pendingSliceMode = mode
+                root.sendCommand(mode === "head" ? "READ_HEAD" : "READ_TAIL", path, "")
+            }
         }
 
         SyncFilesKeyboard {
             id: keyboard
             anchors.fill: parent
-            appRoot: root
-            i18n: i18n
-            visible: root.kbMode !== ""
-            z: 70
+            visible: false
+            colors: root.colors
+            i18n: sfI18n
             onAccepted: {
-                if (root.kbMode === "MKDIR") {
-                    root.sendDaemonCmd("MKDIR", root.currentPath, textValue)
-                } else if (root.kbMode === "RENAME") {
-                    root.sendDaemonCmd("RENAME", root.selectedPath, textValue)
+                if (mode === "mkdir") {
+                    root.sendCommand("MKDIR", targetPath, text)
+                } else if (mode === "rename") {
+                    root.sendCommand("RENAME", targetPath, text)
                 }
-                root.kbMode = ""
-            }
-            onCancelled: {
-                root.kbMode = ""
             }
         }
 
         SyncFilesDialogs {
             id: dialogs
             anchors.fill: parent
-            appRoot: root
-            i18n: i18n
-            z: 80
+            visible: false
+            colors: root.colors
+            i18n: sfI18n
+            daemonStatus: root.daemonStatus
+            daemonAlive: root.daemonAlive
+            themeMode: root.themeMode
+            modVersion: root.modVersion
+            onConfirmDelete: root.sendCommand("DELETE", path, "")
+            onSelectUsb: root.navigateTo(path)
+            onChangeLang: {
+                sfI18n.applyMode(mode)
+                root.saveConfig()
+            }
+            onChangeTheme: {
+                root.themeMode = mode
+                root.saveConfig()
+            }
+            onRequestScan: root.sendCommand("SCAN", "", "")
         }
+
+        // --- Overlay Busy ---
+        Rectangle {
+            anchors.fill: parent
+            color: colors.overlay
+            visible: root.busy
+            MouseArea { anchors.fill: parent }
+            Rectangle {
+                anchors.centerIn: parent
+                width: 280
+                height: 92
+                radius: 14
+                color: colors.panel
+                border.width: 2
+                border.color: colors.accent
+                Text {
+                    anchors.centerIn: parent
+                    text: sfI18n.tr("label_busy")
+                    color: colors.text
+                    font.pixelSize: 18
+                    font.bold: true
+                }
+            }
+        }
+
+        // --- Toast notification ---
+        Rectangle {
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: bottomActionBar.visible ? 60 : 12
+            width: Math.min(parent.width - 40, toastLabel.implicitWidth + 32)
+            height: 40
+            radius: 20
+            color: colors.panel
+            border.width: 2
+            border.color: root.toastColor
+            visible: root.toastVisible
+
+            Text {
+                id: toastLabel
+                anchors.centerIn: parent
+                text: root.toastText
+                color: colors.text
+                font.pixelSize: 14
+                font.bold: true
+                elide: Text.ElideRight
+                width: Math.min(720, implicitWidth)
+            }
+        }
+    }
+
+    Component.onCompleted: {
+        loadConfig()
+        pollStatus()
+        currentWritable = isWritableDir(currentPath)
+        sendCommand("SCAN", "", "")
     }
 }

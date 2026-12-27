@@ -1,342 +1,417 @@
 import QtQuick 2.6
 
 Rectangle {
-    id: viewer
-    visible: mode !== ""
-    color: appRoot ? appRoot.cBg : "#08111E"
+    id: root
+    color: colors ? colors.bg : "#0a1320"
 
-    property var appRoot: null
+    property var colors: null
     property var i18n: null
 
-    property string mode: ""          // "" | "image" | "text"
+    signal requestSlice(string path, string mode)
+    signal closed()
+
+    property string mode: ""              // "image" ou "text"
+    property string filePath: ""
+    property string fileName: ""
+    property real fileSize: 0
     property var imageList: []
     property int imageIndex: 0
-    property bool zoom2x: false
 
-    property string textPath: ""
-    property string textName: ""
-    property int textSize: 0
+    // Image options
+    property bool imgZoomed: false
+    property bool imgTooLarge: false
+    property bool showInfo: false
+    property real maxImageBytes: 10485760 // 10 Mo
+
+    // Text options
+    property real maxDirectTextBytes: 131072 // 128 Ko
     property string textContent: ""
+    property bool textLoading: false
+    property bool textError: false
     property bool textWrap: true
-    property int textPixelSize: 15
-    property bool isTruncated: false
-    property bool sliceIsTail: true
+    property int textFontSize: 13
+    property bool textIsLarge: false
+    property string textSliceMode: "tail"
+    property string slicePath: "/fs/tmpfs/syncfiles/slice.txt"
 
-    property int directReadMaxBytes: 131072
-
-    MouseArea {
-        anchors.fill: parent
+    function t(key, fb) {
+        return i18n ? i18n.tr(key, fb) : (fb || key)
     }
 
-    function openImage(list, idx) {
+    function tf(key, a0) {
+        return i18n ? i18n.trf(key, a0) : key
+    }
+
+    function fmtSize(bytes) {
+        var b = Number(bytes || 0)
+        if (b < 1024) return b + " B"
+        if (b < 1048576) return (b / 1024).toFixed(1) + " KB"
+        return (b / 1048576).toFixed(2) + " MB"
+    }
+
+    function openImage(path, name, sizeBytes, list, index) {
         mode = "image"
+        filePath = path
+        fileName = name
+        fileSize = Number(sizeBytes || 0)
         imageList = list || []
-        imageIndex = Math.max(0, Math.min(idx || 0, imageList.length - 1))
-        zoom2x = false
+        imageIndex = index || 0
+        imgZoomed = false
+        showInfo = false
+        imgTooLarge = (fileSize > maxImageBytes)
+        imgFlick.contentX = 0
+        imgFlick.contentY = 0
+        visible = true
     }
 
-    function currentImgObj() {
-        if (imageList && imageIndex >= 0 && imageIndex < imageList.length) {
-            return imageList[imageIndex]
-        }
-        return null
+    function stepImage(delta) {
+        if (!imageList || imageList.length <= 1) return
+        var nextIdx = (imageIndex + delta + imageList.length) % imageList.length
+        var it = imageList[nextIdx]
+        openImage(it.path, it.name, it.size, imageList, nextIdx)
     }
 
-    function openText(filePath, fileName, fileSize) {
+    function openText(path, name, sizeBytes) {
         mode = "text"
-        textPath = filePath
-        textName = fileName
-        textSize = fileSize || 0
+        filePath = path
+        fileName = name
+        fileSize = Number(sizeBytes || 0)
         textContent = ""
-        textFlick.contentY = 0
+        textError = false
+        textIsLarge = (fileSize > maxDirectTextBytes)
+        textSliceMode = "tail"
         textFlick.contentX = 0
+        textFlick.contentY = 0
+        visible = true
 
-        if (textSize > directReadMaxBytes) {
-            isTruncated = true
-            sliceIsTail = true
-            appRoot.sendDaemonCmd("READ_TAIL", filePath, "")
+        if (textIsLarge) {
+            textLoading = true
+            requestSlice(path, "tail")
         } else {
-            isTruncated = false
-            textContent = i18n.readTextFile(filePath)
+            loadTextDirect(path)
         }
     }
 
-    function onSliceLoaded(sliceFilePath, isTail) {
-        if (mode !== "text") return
-        sliceIsTail = isTail
-        textContent = i18n.readTextFile(sliceFilePath)
-        textFlick.contentY = 0
-        textFlick.contentX = 0
+    function loadTextDirect(path) {
+        textLoading = true
+        textError = false
+        try {
+            var x = new XMLHttpRequest()
+            x.open("GET", "file://" + path, false)
+            x.send(null)
+            if (x.status === 0 || x.status === 200) {
+                textContent = String(x.responseText || "")
+                textLoading = false
+            } else {
+                textError = true
+                textLoading = false
+                textContent = t("viewer_error", "Unable to read file.")
+            }
+        } catch (e) {
+            textError = true
+            textLoading = false
+            textContent = t("viewer_error", "Unable to read file.")
+        }
+    }
+
+    function loadSlice(path, sliceMode) {
+        if (mode !== "text" || filePath !== path) return
+        textSliceMode = sliceMode
+        textLoading = false
+        textError = false
+        try {
+            var x = new XMLHttpRequest()
+            x.open("GET", "file://" + slicePath, false)
+            x.send(null)
+            if (x.status === 0 || x.status === 200) {
+                textContent = String(x.responseText || "")
+                textFlick.contentX = 0
+                textFlick.contentY = 0
+            } else {
+                textError = true
+                textContent = t("viewer_error", "Unable to read file.")
+            }
+        } catch (e) {
+            textError = true
+            textContent = t("viewer_error", "Unable to read file.")
+        }
+    }
+
+    function showLoadError(msg) {
+        textLoading = false
+        textError = true
+        textContent = msg || t("viewer_error", "Unable to read file.")
     }
 
     function closeViewer() {
+        visible = false
         mode = ""
-        imageList = []
         textContent = ""
+        closed()
     }
 
-    // --------------------------------------------------------------------------
-    // Barre superieure (44 px)
-    // --------------------------------------------------------------------------
+    // Bloque les taps vers la liste en dessous
+    MouseArea { anchors.fill: parent }
+
+    // --- Barre superieure Visionneuse (46 px) ---
     Rectangle {
-        id: viewerTop
+        id: topBar
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
-        height: 44
-        color: appRoot ? appRoot.cBar : "#101E30"
-        border.color: appRoot ? appRoot.cBorder : "#1E3A5A"
-        border.width: 1
+        height: 46
+        color: colors ? colors.panel : "#111e30"
 
-        // Titre fichier
+        Rectangle {
+            anchors.bottom: parent.bottom
+            anchors.left: parent.left
+            anchors.right: parent.right
+            height: 1
+            color: colors ? colors.border : "#284463"
+        }
+
         Text {
             anchors.left: parent.left
             anchors.leftMargin: 10
-            anchors.right: viewerControls.left
+            anchors.right: topControls.left
             anchors.rightMargin: 10
             anchors.verticalCenter: parent.verticalCenter
-            color: appRoot ? appRoot.cText : "#F0F6FC"
+            text: root.fileName
+            color: colors ? colors.text : "#ffffff"
             font.pixelSize: 15
             font.bold: true
             elide: Text.ElideMiddle
-            text: {
-                if (viewer.mode === "image") {
-                    var obj = viewer.currentImgObj()
-                    if (!obj) return ""
-                    return obj.name + "  (" + (viewer.imageIndex + 1) + "/" + viewer.imageList.length + " · " + appRoot.formatBytes(obj.size) + ")"
-                }
-                return viewer.textName + "  (" + appRoot.formatBytes(viewer.textSize) + ")"
-            }
         }
 
         Row {
-            id: viewerControls
+            id: topControls
             anchors.right: parent.right
             anchors.rightMargin: 8
             anchors.verticalCenter: parent.verticalCenter
             spacing: 6
 
-            // Boutons Image
+            // Controles Image
             Rectangle {
-                height: 32; width: 72; radius: 6
-                visible: viewer.mode === "image" && viewer.imageList.length > 1
-                opacity: viewer.imageIndex > 0 ? 1.0 : 0.4
-                color: appRoot ? appRoot.cRowB : "#132238"
-                border.color: appRoot ? appRoot.cBorder : "#1E3A5A"
-                Text { anchors.centerIn: parent; text: "< " + i18n.t("viewer_prev"); color: appRoot.cText; font.pixelSize: 13; font.bold: true }
-                MouseArea {
-                    anchors.fill: parent
-                    enabled: viewer.imageIndex > 0
-                    onClicked: {
-                        viewer.zoom2x = false
-                        viewer.imageIndex = viewer.imageIndex - 1
-                    }
-                }
+                width: 62; height: 34; radius: 7
+                visible: root.mode === "image" && root.imageList.length > 1
+                color: colors ? colors.panelAlt : "#172840"
+                border.width: 1; border.color: colors ? colors.border : "#284463"
+                Text { anchors.centerIn: parent; text: "<"; color: colors ? colors.text : "#fff"; font.pixelSize: 16; font.bold: true }
+                MouseArea { anchors.fill: parent; onClicked: root.stepImage(-1) }
             }
 
             Rectangle {
-                height: 32; width: 72; radius: 6
-                visible: viewer.mode === "image" && viewer.imageList.length > 1
-                opacity: viewer.imageIndex < viewer.imageList.length - 1 ? 1.0 : 0.4
-                color: appRoot ? appRoot.cRowB : "#132238"
-                border.color: appRoot ? appRoot.cBorder : "#1E3A5A"
-                Text { anchors.centerIn: parent; text: i18n.t("viewer_next") + " >"; color: appRoot.cText; font.pixelSize: 13; font.bold: true }
-                MouseArea {
-                    anchors.fill: parent
-                    enabled: viewer.imageIndex < viewer.imageList.length - 1
-                    onClicked: {
-                        viewer.zoom2x = false
-                        viewer.imageIndex = viewer.imageIndex + 1
-                    }
-                }
+                width: 62; height: 34; radius: 7
+                visible: root.mode === "image" && root.imageList.length > 1
+                color: colors ? colors.panelAlt : "#172840"
+                border.width: 1; border.color: colors ? colors.border : "#284463"
+                Text { anchors.centerIn: parent; text: ">"; color: colors ? colors.text : "#fff"; font.pixelSize: 16; font.bold: true }
+                MouseArea { anchors.fill: parent; onClicked: root.stepImage(1) }
             }
 
             Rectangle {
-                height: 32; width: 76; radius: 6
-                visible: viewer.mode === "image"
-                color: viewer.zoom2x ? appRoot.cAccent : appRoot.cRowB
-                border.color: viewer.zoom2x ? appRoot.cAccent : appRoot.cBorder
+                width: 74; height: 34; radius: 7
+                visible: root.mode === "image" && !root.imgTooLarge
+                color: root.imgZoomed ? (colors ? colors.accent : "#2e9bff") : (colors ? colors.panelAlt : "#172840")
+                border.width: 1; border.color: colors ? colors.border : "#284463"
                 Text {
                     anchors.centerIn: parent
-                    text: i18n.t("viewer_zoom") + (viewer.zoom2x ? " 2x" : " 1x")
-                    color: viewer.zoom2x ? "#FFFFFF" : appRoot.cText
+                    text: root.imgZoomed ? "2x" : "1x"
+                    color: root.imgZoomed ? "#ffffff" : (colors ? colors.text : "#fff")
                     font.pixelSize: 13; font.bold: true
                 }
-                MouseArea {
-                    anchors.fill: parent
-                    onClicked: viewer.zoom2x = !viewer.zoom2x
-                }
+                MouseArea { anchors.fill: parent; onClicked: root.imgZoomed = !root.imgZoomed }
             }
 
-            // Boutons Texte
             Rectangle {
-                height: 32; width: 98; radius: 6
-                visible: viewer.mode === "text" && viewer.isTruncated
-                color: appRoot ? appRoot.cAccent : "#2E9BFF"
+                width: 62; height: 34; radius: 7
+                visible: root.mode === "image"
+                color: root.showInfo ? (colors ? colors.accent : "#2e9bff") : (colors ? colors.panelAlt : "#172840")
+                border.width: 1; border.color: colors ? colors.border : "#284463"
                 Text {
                     anchors.centerIn: parent
-                    text: viewer.sliceIsTail ? i18n.t("viewer_head") : i18n.t("viewer_tail")
-                    color: "#FFFFFF"; font.pixelSize: 13; font.bold: true
+                    text: t("btn_info", "Info")
+                    color: root.showInfo ? "#ffffff" : (colors ? colors.text : "#fff")
+                    font.pixelSize: 13; font.bold: true
                 }
+                MouseArea { anchors.fill: parent; onClicked: root.showInfo = !root.showInfo }
+            }
+
+            // Controles Texte
+            Rectangle {
+                width: 66; height: 34; radius: 7
+                visible: root.mode === "text" && root.textIsLarge
+                color: root.textSliceMode === "head" ? (colors ? colors.accent : "#2e9bff") : (colors ? colors.panelAlt : "#172840")
+                border.width: 1; border.color: colors ? colors.border : "#284463"
+                Text { anchors.centerIn: parent; text: t("btn_head", "Start"); color: root.textSliceMode === "head" ? "#ffffff" : (colors ? colors.text : "#fff"); font.pixelSize: 13; font.bold: true }
                 MouseArea {
                     anchors.fill: parent
                     onClicked: {
-                        var cmd = viewer.sliceIsTail ? "READ_HEAD" : "READ_TAIL"
-                        appRoot.sendDaemonCmd(cmd, viewer.textPath, "")
+                        root.textLoading = true
+                        root.requestSlice(root.filePath, "head")
                     }
                 }
             }
 
             Rectangle {
-                height: 32; width: 72; radius: 6
-                visible: viewer.mode === "text"
-                color: viewer.textWrap ? appRoot.cAccent : appRoot.cRowB
-                border.color: viewer.textWrap ? appRoot.cAccent : appRoot.cBorder
-                Text {
-                    anchors.centerIn: parent
-                    text: i18n.t("viewer_wrap")
-                    color: viewer.textWrap ? "#FFFFFF" : appRoot.cText
-                    font.pixelSize: 13; font.bold: true
-                }
+                width: 62; height: 34; radius: 7
+                visible: root.mode === "text" && root.textIsLarge
+                color: root.textSliceMode === "tail" ? (colors ? colors.accent : "#2e9bff") : (colors ? colors.panelAlt : "#172840")
+                border.width: 1; border.color: colors ? colors.border : "#284463"
+                Text { anchors.centerIn: parent; text: t("btn_tail", "End"); color: root.textSliceMode === "tail" ? "#ffffff" : (colors ? colors.text : "#fff"); font.pixelSize: 13; font.bold: true }
                 MouseArea {
                     anchors.fill: parent
-                    onClicked: viewer.textWrap = !viewer.textWrap
+                    onClicked: {
+                        root.textLoading = true
+                        root.requestSlice(root.filePath, "tail")
+                    }
                 }
             }
 
             Rectangle {
-                height: 32; width: 40; radius: 6
-                visible: viewer.mode === "text"
-                color: appRoot ? appRoot.cRowB : "#132238"
-                border.color: appRoot ? appRoot.cBorder : "#1E3A5A"
-                Text { anchors.centerIn: parent; text: "A-"; color: appRoot.cText; font.pixelSize: 13; font.bold: true }
-                MouseArea {
-                    anchors.fill: parent
-                    onClicked: { if (viewer.textPixelSize > 11) viewer.textPixelSize -= 2 }
-                }
+                width: 62; height: 34; radius: 7
+                visible: root.mode === "text"
+                color: root.textWrap ? (colors ? colors.accent : "#2e9bff") : (colors ? colors.panelAlt : "#172840")
+                border.width: 1; border.color: colors ? colors.border : "#284463"
+                Text { anchors.centerIn: parent; text: t("btn_wrap", "Wrap"); color: root.textWrap ? "#ffffff" : (colors ? colors.text : "#fff"); font.pixelSize: 12; font.bold: true }
+                MouseArea { anchors.fill: parent; onClicked: root.textWrap = !root.textWrap }
             }
 
             Rectangle {
-                height: 32; width: 40; radius: 6
-                visible: viewer.mode === "text"
-                color: appRoot ? appRoot.cRowB : "#132238"
-                border.color: appRoot ? appRoot.cBorder : "#1E3A5A"
-                Text { anchors.centerIn: parent; text: "A+"; color: appRoot.cText; font.pixelSize: 13; font.bold: true }
-                MouseArea {
-                    anchors.fill: parent
-                    onClicked: { if (viewer.textPixelSize < 23) viewer.textPixelSize += 2 }
-                }
+                width: 42; height: 34; radius: 7
+                visible: root.mode === "text"
+                color: colors ? colors.panelAlt : "#172840"
+                border.width: 1; border.color: colors ? colors.border : "#284463"
+                Text { anchors.centerIn: parent; text: "A-"; color: colors ? colors.text : "#fff"; font.pixelSize: 13; font.bold: true }
+                MouseArea { anchors.fill: parent; onClicked: if (root.textFontSize > 10) root.textFontSize -= 2 }
             }
 
-            // Fermer
             Rectangle {
-                height: 32; width: 78; radius: 6
-                color: appRoot ? appRoot.cDanger : "#D9383A"
-                Text { anchors.centerIn: parent; text: i18n.t("btn_close"); color: "#FFFFFF"; font.pixelSize: 13; font.bold: true }
-                MouseArea {
-                    anchors.fill: parent
-                    onClicked: viewer.closeViewer()
-                }
+                width: 42; height: 34; radius: 7
+                visible: root.mode === "text"
+                color: colors ? colors.panelAlt : "#172840"
+                border.width: 1; border.color: colors ? colors.border : "#284463"
+                Text { anchors.centerIn: parent; text: "A+"; color: colors ? colors.text : "#fff"; font.pixelSize: 13; font.bold: true }
+                MouseArea { anchors.fill: parent; onClicked: if (root.textFontSize < 22) root.textFontSize += 2 }
+            }
+
+            // Bouton Fermer
+            Rectangle {
+                width: 78; height: 34; radius: 7
+                color: colors ? colors.danger : "#e74c3c"
+                Text { anchors.centerIn: parent; text: t("btn_close", "Close"); color: "#ffffff"; font.pixelSize: 13; font.bold: true }
+                MouseArea { anchors.fill: parent; onClicked: root.closeViewer() }
             }
         }
     }
 
-    // --------------------------------------------------------------------------
-    // Zone Image
-    // --------------------------------------------------------------------------
+    // --- Zone Image ---
     Flickable {
         id: imgFlick
-        anchors.top: viewerTop.bottom
+        anchors.top: topBar.bottom
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        visible: viewer.mode === "image"
+        visible: root.mode === "image"
         clip: true
-        contentWidth: viewer.zoom2x ? width * 2 : width
-        contentHeight: viewer.zoom2x ? height * 2 : height
+        contentWidth: root.imgZoomed ? width * 2 : width
+        contentHeight: root.imgZoomed ? height * 2 : height
         boundsBehavior: Flickable.StopAtBounds
 
         Image {
             id: imgView
             width: imgFlick.contentWidth
             height: imgFlick.contentHeight
+            source: (root.mode === "image" && !root.imgTooLarge) ? ("file://" + root.filePath) : ""
             asynchronous: true
             cache: false
+            smooth: true
             fillMode: Image.PreserveAspectFit
-            sourceSize.width: viewer.zoom2x ? 1600 : 800
-            sourceSize.height: viewer.zoom2x ? 960 : 480
-            source: {
-                if (viewer.mode !== "image") return ""
-                var obj = viewer.currentImgObj()
-                return obj ? ("file://" + obj.path) : ""
+            sourceSize.width: root.imgZoomed ? 1600 : 800
+            sourceSize.height: root.imgZoomed ? 960 : 480
+        }
+
+        Text {
+            anchors.centerIn: parent
+            text: t("viewer_too_large_img", "Image too large (> 10 MB).")
+            color: colors ? colors.roText : "#fbd38d"
+            font.pixelSize: 16
+            font.bold: true
+            visible: root.imgTooLarge
+            horizontalAlignment: Text.AlignHCenter
+            width: imgFlick.width - 40
+            wrapMode: Text.WordWrap
+        }
+
+        Rectangle {
+            anchors.left: parent.left
+            anchors.leftMargin: 12
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 12
+            width: infoCol.implicitWidth + 24
+            height: infoCol.implicitHeight + 16
+            radius: 10
+            color: colors ? colors.overlay : "#dd0a1320"
+            border.width: 1
+            border.color: colors ? colors.border : "#284463"
+            visible: root.showInfo
+
+            Column {
+                id: infoCol
+                anchors.centerIn: parent
+                spacing: 3
+                Text { text: root.filePath; color: "#ffffff"; font.pixelSize: 12; width: 520; elide: Text.ElideLeft }
+                Text {
+                    text: fmtSize(root.fileSize) + "  |  " + (root.imageList.length > 0 ? ((root.imageIndex + 1) + "/" + root.imageList.length) : "1/1")
+                    color: "#cbd5e1"
+                    font.pixelSize: 12
+                }
             }
         }
-
-        Text {
-            anchors.centerIn: parent
-            visible: imgView.status === Image.Loading || imgView.status === Image.Error
-            text: imgView.status === Image.Error ? i18n.t("ERR_IO") : "..."
-            color: appRoot ? appRoot.cMuted : "#8CA6C4"
-            font.pixelSize: 20
-            font.bold: true
-        }
     }
 
-    // --------------------------------------------------------------------------
-    // Zone Texte / Logs
-    // --------------------------------------------------------------------------
+    // --- Bandeau info gros fichier texte ---
     Rectangle {
-        id: truncBanner
-        anchors.top: viewerTop.bottom
+        id: largeBanner
+        anchors.top: topBar.bottom
         anchors.left: parent.left
         anchors.right: parent.right
-        height: (viewer.mode === "text" && viewer.isTruncated) ? 26 : 0
-        visible: height > 0
-        color: appRoot ? appRoot.cRoBg : "#3A280A"
+        height: 28
+        visible: root.mode === "text" && root.textIsLarge
+        color: colors ? colors.roBg : "#3b2a10"
         Text {
             anchors.centerIn: parent
-            text: i18n.t("viewer_large_note") + " (" + (viewer.sliceIsTail ? i18n.t("viewer_tail") : i18n.t("viewer_head")) + ")"
-            color: appRoot ? appRoot.cRoText : "#FFB838"
-            font.pixelSize: 13
+            text: tf("viewer_large_text", fmtSize(root.fileSize))
+            color: colors ? colors.roText : "#fbd38d"
+            font.pixelSize: 12
             font.bold: true
         }
     }
 
+    // --- Zone Texte ---
     Flickable {
         id: textFlick
-        anchors.top: truncBanner.bottom
+        anchors.top: largeBanner.visible ? largeBanner.bottom : topBar.bottom
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        anchors.margins: 8
-        anchors.rightMargin: 16
-        visible: viewer.mode === "text"
+        visible: root.mode === "text"
         clip: true
         boundsBehavior: Flickable.StopAtBounds
-        contentWidth: viewer.textWrap ? width : Math.max(width, textBody.paintedWidth + 16)
-        contentHeight: textBody.paintedHeight + 16
+        contentWidth: root.textWrap ? width : Math.max(width, textBody.paintedWidth + 24)
+        contentHeight: Math.max(height, textBody.paintedHeight + 24)
 
         Text {
             id: textBody
-            width: viewer.textWrap ? textFlick.width : undefined
-            text: viewer.textContent
-            textFormat: Text.PlainText
-            color: appRoot ? appRoot.cText : "#F0F6FC"
+            x: 10
+            y: 8
+            width: root.textWrap ? (textFlick.width - 20) : undefined
+            text: root.textLoading ? t("viewer_loading", "Loading...") : root.textContent
+            color: root.textError ? (colors ? colors.danger : "#e74c3c") : (colors ? colors.text : "#eef4fb")
             font.family: "monospace"
-            font.pixelSize: viewer.textPixelSize
-            wrapMode: viewer.textWrap ? Text.WordWrap : Text.NoWrap
+            font.pixelSize: root.textFontSize
+            textFormat: Text.PlainText
+            wrapMode: root.textWrap ? Text.WrapAnywhere : Text.NoWrap
         }
-    }
-
-    // Barre de defilement visuelle droite
-    Rectangle {
-        anchors.right: parent.right
-        anchors.rightMargin: 4
-        width: 5
-        radius: 2
-        color: appRoot ? appRoot.cAccent : "#2E9BFF"
-        visible: viewer.mode === "text" && textFlick.contentHeight > textFlick.height
-        y: textFlick.y + textFlick.visibleArea.yPosition * textFlick.height
-        height: Math.max(24, textFlick.height * textFlick.visibleArea.heightRatio)
     }
 }
