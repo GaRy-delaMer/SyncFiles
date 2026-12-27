@@ -34,7 +34,7 @@
       "body": "After reboot, open Apps -> Custom Apps -> SyncFiles to browse files, inspect logs and review SyncShot captures."
     },
     "uninstalled": {
-      "badge": "MOD UNINSTALLED",
+      "badge": "App UNINSTALLED",
       "title": "SyncFiles v{version} removed cleanly",
       "body": "All SyncFiles app files, icons, daemon and startup hooks have been removed safely."
     },
