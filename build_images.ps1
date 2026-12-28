@@ -1,12 +1,12 @@
 Add-Type -AssemblyName System.Drawing
 
-# BUILD Images - SyncFiles (generique via mod.json)
+# BUILD Images - SyncFiles (generique via app.json)
 
 $Base       = $PSScriptRoot
-$ConfigPath = Join-Path $Base "mod.json"
+$ConfigPath = Join-Path $Base "app.json"
 $OutDir     = Join-Path $Base "assets"
 
-if (-not (Test-Path $ConfigPath)) { throw "Fichier mod.json introuvable : $ConfigPath" }
+if (-not (Test-Path $ConfigPath)) { throw "Fichier app.json introuvable : $ConfigPath" }
 if (-not (Test-Path $OutDir))     { New-Item -ItemType Directory -Path $OutDir -Force | Out-Null }
 
 $Cfg = Get-Content -Path $ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json

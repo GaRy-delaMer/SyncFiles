@@ -1,14 +1,14 @@
 $ErrorActionPreference = "Stop"
 
-# BUILD Mod - SyncFiles (source de verite : mod.json)
+# BUILD Mod - SyncFiles (source de verite : app.json)
 
 $Base       = $PSScriptRoot
-$ConfigPath = Join-Path $Base "mod.json"
+$ConfigPath = Join-Path $Base "app.json"
 $Stage      = Join-Path $Base "staging"
 $OutDir     = Join-Path $Base "dist"
 $Utf8NoBom  = New-Object System.Text.UTF8Encoding($false)
 
-if (-not (Test-Path $ConfigPath)) { throw "Fichier mod.json introuvable : $ConfigPath" }
+if (-not (Test-Path $ConfigPath)) { throw "Fichier app.json introuvable : $ConfigPath" }
 $Cfg = Get-Content -Path $ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
 
 $ModVersion = $Cfg.version
@@ -41,7 +41,7 @@ function Copy-Binary($Source, $Dest) {
     Copy-Item $Source $Dest -Force
 }
 
-# 1. Regenere images et icones depuis mod.json
+# 1. Regenere images et icones depuis app.jon
 if (Test-Path (Join-Path $Base "build_images.ps1")) { & (Join-Path $Base "build_images.ps1") }
 if (Test-Path (Join-Path $Base "build_icons.ps1"))  { & (Join-Path $Base "build_icons.ps1") }
 
