@@ -9,8 +9,10 @@ PATH=/fs/rwdata/dev:$PATH
 
 MODNAME="SYNCFILES"
 FANCYNAME="SyncFiles"
-VERSION="1.0.1"
 AUTHOR="GaRy delaMer"
+APP_VERSION="${VERSION}"
+VERSION="${APP_VERSION}"
+[ -f "${LOCAL_APP_DIR}/version.txt" ] && VERSION=$(tr -d '\r\n' < "${LOCAL_APP_DIR}/version.txt")
 
 APP_ID="com.garydelamer.syncfiles"
 APP_AUTHOR="GaRyDelaMer"

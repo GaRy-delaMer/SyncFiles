@@ -57,7 +57,7 @@ New-Item -ItemType File -Path "$ModRoot\DONTINDX.MSA" -Force | Out-Null
 Copy-AsUnixText "$Base\installeurs\autoinstall.sh" "$SyncMyMod\autoinstall.sh" @{
     '^MODNAME="[^"]*"'    = "MODNAME=""$ModName"""
     '^FANCYNAME="[^"]*"'  = "FANCYNAME=""$FancyName"""
-    '^VERSION="[^"]*"'    = "VERSION=""$ModVersion"""
+    '^APP_VERSION="[^"]*"' = "APP_VERSION=""$ModVersion"""
     '^AUTHOR="[^"]*"'     = "AUTHOR=""$Author"""
     '^APP_ID="[^"]*"'     = "APP_ID=""$AppId"""
     '^APP_AUTHOR="[^"]*"' = "APP_AUTHOR=""$AppAuthor"""
@@ -70,6 +70,8 @@ $AppDst = "$SyncMyMod\files\app"
 Copy-AsUnixText "$Base\App\qml\SyncFiles.qml" "$AppDst\SyncFiles.qml" @{
     'property string modVersion: "[^"]*"' = "property string modVersion: ""$ModVersion"""
 }
+[System.IO.File]::WriteAllText("$AppDst\version.txt", "$ModVersion", $Utf8NoBom)
+
 Get-ChildItem "$Base\App\qml\components\*.qml" | ForEach-Object {
     Copy-AsUnixText $_.FullName "$AppDst\components\$($_.Name)"
 }
