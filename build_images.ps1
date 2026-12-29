@@ -113,7 +113,6 @@ function Draw-InstallImage {
     $statusTxt = Resolve-Tokens $modeCfg.badge
     $boxTitle  = Resolve-Tokens $modeCfg.title
     $boxBody   = Resolve-Tokens $modeCfg.body
-    $footerTxt = Resolve-Tokens $Cfg.images.footer
 
     $bgRect  = New-Object System.Drawing.Rectangle(0, 0, $W, $H)
     $bgBrush = New-Object System.Drawing.Drawing2D.LinearGradientBrush($bgRect, $bgTop, $bgBottom, [float]135)
@@ -129,7 +128,6 @@ function Draw-InstallImage {
     $fCardS  = New-Object System.Drawing.Font("Segoe UI", 10, [System.Drawing.FontStyle]::Regular)
     $fBoxT   = New-Object System.Drawing.Font("Segoe UI", 17, [System.Drawing.FontStyle]::Bold)
     $fBoxB   = New-Object System.Drawing.Font("Segoe UI", 12, [System.Drawing.FontStyle]::Regular)
-    $fFooter = New-Object System.Drawing.Font("Segoe UI", 12, [System.Drawing.FontStyle]::Bold)
 
     $bWhite = New-Object System.Drawing.SolidBrush($white)
     $bMuted = New-Object System.Drawing.SolidBrush($muted)
@@ -142,11 +140,14 @@ function Draw-InstallImage {
 
     $dispName = Resolve-Tokens $Cfg.displayName
     $verTxt   = "v$($Cfg.version)"
-    $g.DrawString($dispName, $fTitle, $bWhite, 40, 22)
+    # Zones ecrites par instutility par-dessus l'image (ne rien y dessiner) :
+    #   y 8..45   (x < 300) : nom et version de l'installeur
+    #   y 345..450          : message, barre de progression, ligne "DEV"
+    $g.DrawString($dispName, $fTitle, $bWhite, 40, 55)
     $titleWidth = $g.MeasureString($dispName, $fTitle).Width
-    $g.DrawString($verTxt, $fTitle, $bBlue, (40 + $titleWidth + 4), 22)
+    $g.DrawString($verTxt, $fTitle, $bBlue, (40 + $titleWidth + 4), 55)
 
-    $pillPath = New-RoundedRectPath 470 23 290 38 19
+    $pillPath = New-RoundedRectPath 470 56 290 38 19
     $bPill = New-Object System.Drawing.SolidBrush($badgeBg)
     $pPill = New-Object System.Drawing.Pen($accent, 1.6)
     $g.FillPath($bPill, $pillPath)
@@ -154,19 +155,19 @@ function Draw-InstallImage {
     $bPill.Dispose(); $pPill.Dispose(); $pillPath.Dispose()
 
     if ($Mode -eq "completed" -or $Mode -eq "updated") {
-        $g.DrawLine($pAcc, 492, 42, 498, 48)
-        $g.DrawLine($pAcc, 498, 48, 509, 35)
+        $g.DrawLine($pAcc, 492, 75, 498, 81)
+        $g.DrawLine($pAcc, 498, 81, 509, 68)
     } elseif ($Mode -eq "uninstalled") {
-        $g.DrawEllipse($pAcc, 490, 32, 20, 20)
-        $g.DrawLine($pAcc, 495, 42, 505, 42)
+        $g.DrawEllipse($pAcc, 490, 65, 20, 20)
+        $g.DrawLine($pAcc, 495, 75, 505, 75)
     } else {
-        $g.DrawLine($pAcc, 493, 35, 507, 49)
-        $g.DrawLine($pAcc, 507, 35, 493, 49)
+        $g.DrawLine($pAcc, 493, 68, 507, 82)
+        $g.DrawLine($pAcc, 507, 68, 493, 82)
     }
-    $g.DrawString($statusTxt, $fBadge, $bWhite, 520, 32)
+    $g.DrawString($statusTxt, $fBadge, $bWhite, 520, 65)
 
     $pDiv = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(70, 255, 255, 255), 1)
-    $g.DrawLine($pDiv, 40, 76, 760, 76)
+    $g.DrawLine($pDiv, 40, 102, 760, 102)
     $pDiv.Dispose()
 
     $sfCenter = New-Object System.Drawing.StringFormat
@@ -175,7 +176,7 @@ function Draw-InstallImage {
     $xs = @(40, 288, 536)
     $cards = $Cfg.images.cards
     for ($i = 0; $i -lt 3; $i++) {
-        $cp = New-RoundedRectPath $xs[$i] 100 224 138 14
+        $cp = New-RoundedRectPath $xs[$i] 112 224 118 14
         $g.FillPath($bCard, $cp)
         $g.DrawPath($pEdge, $cp)
         $cp.Dispose()
@@ -183,29 +184,33 @@ function Draw-InstallImage {
         if ($i -lt $cards.Count) {
             $card = $cards[$i]
             $ix = $xs[$i] + 112
-            $iy = 136
+            $iy = 148
             Draw-CardIcon $g $card.icon $ix $iy $pWhite $pBlue $bBlue
-            $g.DrawString((Resolve-Tokens $card.title),    $fCardT, $bWhite, [System.Drawing.RectangleF]::new($xs[$i], 178, 224, 26), $sfCenter)
-            $g.DrawString((Resolve-Tokens $card.subtitle), $fCardS, $bMuted, [System.Drawing.RectangleF]::new($xs[$i], 204, 224, 20), $sfCenter)
+            $g.DrawString((Resolve-Tokens $card.title),    $fCardT, $bWhite, [System.Drawing.RectangleF]::new($xs[$i], 174, 224, 26), $sfCenter)
+            $g.DrawString((Resolve-Tokens $card.subtitle), $fCardS, $bMuted, [System.Drawing.RectangleF]::new($xs[$i], 200, 224, 20), $sfCenter)
         }
     }
 
-    $msgPath = New-RoundedRectPath 40 264 720 144 14
+    $msgPath = New-RoundedRectPath 40 240 720 96 14
     $bMsg = New-Object System.Drawing.SolidBrush($msgFill)
     $pMsg = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(160, $accent.R, $accent.G, $accent.B), 1.8)
     $g.FillPath($bMsg, $msgPath)
     $g.DrawPath($pMsg, $msgPath)
     $bMsg.Dispose(); $pMsg.Dispose(); $msgPath.Dispose()
 
-    $g.DrawString($boxTitle, $fBoxT, $accentBrush, [System.Drawing.RectangleF]::new(70, 290, 660, 36), $sfCenter)
-    $g.DrawString($boxBody,  $fBoxB, $bMuted,      [System.Drawing.RectangleF]::new(76, 336, 648, 56), $sfCenter)
+    $g.DrawString($boxTitle, $fBoxT, $accentBrush, [System.Drawing.RectangleF]::new(70, 250, 660, 34), $sfCenter)
+    $g.DrawString($boxBody,  $fBoxB, $bMuted,      [System.Drawing.RectangleF]::new(56, 286, 688, 46), $sfCenter)
 
-    $g.DrawString($footerTxt, $fFooter, $bWhite,   [System.Drawing.RectangleF]::new(40, 428, 720, 28), $sfCenter)
+    # Fond neutre pour la zone de l'installeur (pas de pied de page : la ligne "DEV" s'y affiche)
+    $zonePath = New-RoundedRectPath 40 342 720 124 14
+    $bZone = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 5, 10, 20))
+    $g.FillPath($bZone, $zonePath)
+    $bZone.Dispose(); $zonePath.Dispose()
 
     $bmp.Save($OutputPath, [System.Drawing.Imaging.ImageFormat]::Png)
 
     $sfCenter.Dispose()
-    $fTitle.Dispose(); $fBadge.Dispose(); $fCardT.Dispose(); $fCardS.Dispose(); $fBoxT.Dispose(); $fBoxB.Dispose(); $fFooter.Dispose()
+    $fTitle.Dispose(); $fBadge.Dispose(); $fCardT.Dispose(); $fCardS.Dispose(); $fBoxT.Dispose(); $fBoxB.Dispose()
     $bWhite.Dispose(); $bMuted.Dispose(); $bBlue.Dispose(); $bCard.Dispose(); $accentBrush.Dispose()
     $pEdge.Dispose(); $pWhite.Dispose(); $pBlue.Dispose(); $pAcc.Dispose()
     $g.Dispose(); $bmp.Dispose()
