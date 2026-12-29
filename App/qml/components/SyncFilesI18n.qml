@@ -4,23 +4,32 @@ Item {
     id: root
     visible: false
 
-    property string langMode: "auto"      // "auto", "en", "fr", "de"
-    property string effectiveLang: "en"   // "en", "fr", "de"
-    property string langsDir: "/fs/images/fmods_mods_data/syncfiles/langs"
+    property string langMode: "auto"
+    property string effectiveLang: "en"
+    property string langsDir: "/fs/images/fmods_apps_data/SyncFiles/langs"
     property var externalDict: ({})
 
-    // Dictionnaire EN integre (garantit zero cle brute meme sans fichier JSON)
     property var fallbackDict: ({
         "shortcut_usb": "USB",
+        "shortcut_apps": "Apps",
         "shortcut_mods": "Mods",
         "shortcut_mp": "MP",
         "shortcut_rwdata": "RWData",
+        "shortcut_tmp": "TMP",
         "shortcut_about": "About",
+        "sidebar_title": "Places",
+        "sidebar_settings": "Settings & Info",
+        "section_folders": "Folders ({0})",
+        "section_files": "Files ({0})",
+        "btn_expand": "Expand",
+        "btn_restore": "Split",
+        "label_usb_none": "No USB",
         "badge_ro": "READ ONLY",
         "badge_rw": "RW OK",
         "btn_up": "Up",
         "btn_sort_name": "Name",
         "btn_sort_size": "Size",
+        "btn_sort_date": "Date",
         "btn_new_folder": "+ Folder",
         "btn_refresh": "Scan",
         "btn_copy": "Copy",
@@ -33,31 +42,31 @@ Item {
         "btn_close": "Close",
         "btn_ok": "OK",
         "btn_yes_delete": "Delete",
-        "btn_prev": "Prev",
-        "btn_next": "Next",
-        "btn_zoom": "Zoom",
+        "btn_info": "Info",
         "btn_wrap": "Wrap",
         "btn_head": "Start",
         "btn_tail": "End",
-        "btn_info": "Info",
         "label_folder": "Folder",
         "label_empty": "Empty folder or restricted access.",
         "label_clipboard_copy": "Copy: {0}",
         "label_clipboard_cut": "Move: {0}",
         "label_busy": "Working...",
-        "label_no_usb": "No USB stick detected (usb0-usb3).",
+        "label_no_usb": "No USB stick detected (usb0-usb7).",
         "label_usb_ro": "RO",
         "label_usb_rw": "RW",
         "dlg_mkdir_title": "New folder",
         "dlg_rename_title": "Rename item",
         "dlg_delete_title": "Confirm deletion",
         "dlg_delete_msg": "Delete this item permanently?",
-        "dlg_delete_other_mod": "Warning: this path belongs to another mod in fmods_mods_data!",
+        "dlg_delete_other_mod": "Warning: this path belongs to another mod/app data folder!",
         "dlg_usb_title": "Select USB drive",
         "dlg_about_title": "About & Settings",
         "dlg_about_lang": "Language",
         "dlg_about_theme": "Theme",
-        "dlg_about_daemon": "Daemon",
+        "dlg_about_sidebar": "Sidebar",
+        "side_left": "Left",
+        "side_right": "Right",
+        "dlg_about_daemon": "Helper",
         "dlg_about_images_free": "Free (/fs/images)",
         "dlg_about_readme": "Documentation",
         "theme_auto": "Auto",
@@ -73,16 +82,21 @@ Item {
         "kb_space": "SPACE",
         "kb_del": "DEL",
         "kb_clr": "CLR",
-        "kb_invalid": "Forbidden chars: / \\ : * ? \" < > |",
+        "busy_COPY": "Copying: {0}",
+        "busy_MOVE": "Moving: {0}",
+        "busy_DELETE": "Deleting: {0}",
+        "busy_RENAME": "Renaming to: {0}",
+        "busy_MKDIR": "Creating folder: {0}",
+        "busy_SCAN": "Scanning USB ports...",
         "err_ERR_READ_ONLY": "Action blocked: read-only or protected path.",
-        "err_ERR_NO_SPACE": "Not enough free space at destination.",
+        "err_ERR_NO_SPACE": "Not enough free space (150 MB reserve on /fs/images).",
         "err_ERR_EXISTS": "An item with this name already exists.",
         "err_ERR_SELF_COPY": "Cannot copy/move a folder into itself.",
         "err_ERR_INVALID_NAME": "Invalid file or folder name.",
         "err_ERR_INVALID_CHARS": "Invalid control characters.",
         "err_ERR_NOT_FOUND": "Item not found or unreadable.",
         "err_ERR_IO": "Input/output error.",
-        "err_ERR_UNKNOWN_CMD": "Unknown daemon command.",
+        "err_ERR_UNKNOWN_CMD": "Unknown helper command.",
         "ok_MKDIR": "Folder created.",
         "ok_RENAME": "Item renamed.",
         "ok_DELETE": "Item deleted.",
@@ -116,9 +130,7 @@ Item {
             xhr.send(null)
             if ((xhr.status === 0 || xhr.status === 200) && xhr.responseText) {
                 var parsed = JSON.parse(xhr.responseText)
-                if (parsed && typeof parsed === "object") {
-                    externalDict = parsed
-                }
+                if (parsed && typeof parsed === "object") externalDict = parsed
             }
         } catch (e) {}
     }

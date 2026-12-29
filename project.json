@@ -6,7 +6,7 @@
   "modName": "SYNCFILES",
   "displayName": "SYNCFILES",
   "fancyName": "SyncFiles",
-  "version": "1.1",
+  "version": "2.0",
   "author": "GaRy delaMer",
   "zipName": "SyncFiles_v{version}.zip",
   "images": {
@@ -14,34 +14,34 @@
     "cards": [
       {
         "icon": "folder",
-        "title": "Touch Explorer",
-        "subtitle": "USB, Mods Data, MP & RWData"
+        "title": "Explorer v2 UI",
+        "subtitle": "Sidebar, folders grid & dates"
       },
       {
         "icon": "viewer",
-        "title": "Built-in Viewer",
-        "subtitle": "SyncShot images, logs & scripts"
+        "title": "Full-Screen Viewer",
+        "subtitle": "800x480 images, logs & docs"
       },
       {
         "icon": "shield",
-        "title": "Anti-Brick Guard",
-        "subtitle": "Strict RO lock on system zones"
+        "title": "FMods Compliant",
+        "subtitle": "fmods helper & strict RO guard"
       }
     ],
     "completed": {
       "badge": "INSTALLATION COMPLETED",
       "title": "SyncFiles v{version} is ready!",
-      "body": "After reboot, open Apps -> Custom Apps -> SyncFiles to browse files, inspect logs and review SyncShot captures."
+      "body": "After reboot, open Apps -> Custom Apps -> SyncFiles. Data stored under /fs/images/fmods_apps_data/SyncFiles/."
     },
     "updated": {
       "badge": "UPDATE COMPLETED",
       "title": "SyncFiles v{version} updated!",
-      "body": "SyncFiles has been updated cleanly. Your preferences and saved mod data were preserved."
+      "body": "SyncFiles updated cleanly to v{version}. Your preferences and shortcuts were preserved."
     },
     "uninstalled": {
-      "badge": "App UNINSTALLED",
+      "badge": "APP UNINSTALLED",
       "title": "SyncFiles v{version} removed cleanly",
-      "body": "All SyncFiles app files, icons, daemon and startup hooks have been removed safely."
+      "body": "All SyncFiles files and helper script have been removed safely."
     },
     "aborted": {
       "badge": "INSTALLATION ABORTED",

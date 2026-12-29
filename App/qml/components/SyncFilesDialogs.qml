@@ -10,22 +10,24 @@ Rectangle {
     property bool daemonAlive: false
     property string daemonErr: ""
     property string themeMode: "auto"
-    property string modVersion: "1.0"
+    property string sidebarPos: "left"
+    property string modVersion: "2.0"
 
     signal confirmDelete(string path)
     signal selectUsb(string path)
     signal changeLang(string mode)
     signal changeTheme(string mode)
+    signal changeSidebarPos(string pos)
     signal requestScan()
 
-    property string activeDialog: ""      // "delete", "usb", "about", "readme"
+    property string activeDialog: ""
     property string delPath: ""
     property string delName: ""
     property bool delIsDir: false
     property bool delIsOtherMod: false
     property var usbList: []
     property string readmeText: ""
-    property string docsDir: "/fs/images/fmods_mods_data/syncfiles/docs"
+    property string docsDir: "/fs/images/fmods_apps_data/SyncFiles/docs"
 
     function t(key, fb) {
         return i18n ? i18n.tr(key, fb) : (fb || key)
@@ -92,7 +94,7 @@ Rectangle {
     // --- 1. Modale Suppression ---
     Rectangle {
         anchors.centerIn: parent
-        width: 620
+        width: Math.min(parent.width - 28, 620)
         height: root.delIsOtherMod ? 290 : 240
         radius: 14
         visible: root.activeDialog === "delete"
@@ -150,7 +152,7 @@ Rectangle {
                 Text {
                     anchors.centerIn: parent
                     width: parent.width - 16
-                    text: t("dlg_delete_other_mod", "Warning: belongs to another mod!")
+                    text: t("dlg_delete_other_mod", "Warning: belongs to another mod/app!")
                     color: colors ? colors.roText : "#fbd38d"
                     font.pixelSize: 13
                     font.bold: true
@@ -190,11 +192,11 @@ Rectangle {
         }
     }
 
-    // --- 2. Selecteur USB ---
+    // --- 2. Selecteur USB (avec scrollbar si beaucoup de ports) ---
     Rectangle {
         anchors.centerIn: parent
-        width: 520
-        height: 290
+        width: Math.min(parent.width - 28, 520)
+        height: Math.min(parent.height - 28, 360)
         radius: 14
         visible: root.activeDialog === "usb"
         color: colors ? colors.panel : "#111e30"
@@ -202,6 +204,7 @@ Rectangle {
         border.color: colors ? colors.accent : "#2e9bff"
 
         Text {
+            id: usbTitle
             anchors.top: parent.top
             anchors.topMargin: 14
             anchors.horizontalCenter: parent.horizontalCenter
@@ -211,55 +214,63 @@ Rectangle {
             font.bold: true
         }
 
-        Column {
-            anchors.top: parent.top
-            anchors.topMargin: 54
+        ListView {
+            id: usbPickerList
+            anchors.top: usbTitle.bottom
+            anchors.topMargin: 14
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.leftMargin: 20
-            anchors.rightMargin: 20
+            anchors.bottom: usbCloseBtn.top
+            anchors.bottomMargin: 12
+            anchors.leftMargin: 18
+            anchors.rightMargin: 18
+            clip: true
             spacing: 8
+            model: root.usbList
 
-            Repeater {
-                model: root.usbList
-                Rectangle {
-                    width: parent.width
-                    height: 46
-                    radius: 8
-                    color: colors ? colors.panelAlt : "#172840"
-                    border.width: 1
-                    border.color: modelData.rw ? (colors ? colors.rwBorder : "#2ecc71") : (colors ? colors.roBorder : "#f39c12")
+            delegate: Rectangle {
+                width: usbPickerList.width - 8
+                height: 46
+                radius: 8
+                color: colors ? colors.panelAlt : "#172840"
+                border.width: 1
+                border.color: modelData.rw ? (colors ? colors.rwBorder : "#2ecc71") : (colors ? colors.roBorder : "#f39c12")
 
-                    Text {
-                        anchors.left: parent.left
-                        anchors.leftMargin: 14
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "USB " + (modelData.port.replace("usb", "") === "0" ? "1" : (parseInt(modelData.port.replace("usb", "")) + 1)) + " (" + modelData.path + ")" + "  ·  " + (modelData.rw ? t("label_usb_rw", "RW") : t("label_usb_ro", "RO"))
-                        color: colors ? colors.text : "#fff"
-                        font.pixelSize: 15
-                        font.bold: true
-                    }
-                    Text {
-                        anchors.right: parent.right
-                        anchors.rightMargin: 14
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: root.fmtKb(modelData.availKb)
-                        color: colors ? colors.textMuted : "#cbd5e1"
-                        font.pixelSize: 13
-                    }
-                    MouseArea {
-                        anchors.fill: parent
-                        onClicked: {
-                            var p = modelData.path
-                            root.closeAll()
-                            root.selectUsb(p)
-                        }
+                Text {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 14
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "USB " + modelData.port.replace("usb", "") + " (" + modelData.path + ")  ·  " + (modelData.rw ? t("label_usb_rw", "RW") : t("label_usb_ro", "RO"))
+                    color: colors ? colors.text : "#fff"
+                    font.pixelSize: 14
+                    font.bold: true
+                }
+                Text {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 14
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: root.fmtKb(modelData.availKb)
+                    color: colors ? colors.textMuted : "#cbd5e1"
+                    font.pixelSize: 13
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: {
+                        var p = modelData.path
+                        root.closeAll()
+                        root.selectUsb(p)
                     }
                 }
             }
         }
 
+        SyncFilesScrollBar {
+            target: usbPickerList
+            barColor: colors ? colors.accent : "#2e9bff"
+        }
+
         Rectangle {
+            id: usbCloseBtn
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 14
             anchors.horizontalCenter: parent.horizontalCenter
@@ -274,8 +285,8 @@ Rectangle {
     // --- 3. A propos & Reglages ---
     Rectangle {
         anchors.centerIn: parent
-        width: 720
-        height: 368
+        width: Math.min(parent.width - 28, 720)
+        height: Math.min(parent.height - 24, 424)
         radius: 14
         visible: root.activeDialog === "about"
         color: colors ? colors.panel : "#111e30"
@@ -287,11 +298,11 @@ Rectangle {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.margins: 18
-            spacing: 14
+            spacing: 12
 
             Item {
                 width: parent.width
-                height: 34
+                height: 36
                 Text {
                     anchors.left: parent.left
                     anchors.verticalCenter: parent.verticalCenter
@@ -303,7 +314,7 @@ Rectangle {
                 Rectangle {
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
-                    width: 84; height: 34; radius: 8
+                    width: 86; height: 34; radius: 8
                     color: colors ? colors.panelAlt : "#172840"
                     border.width: 1; border.color: colors ? colors.border : "#284463"
                     Text { anchors.centerIn: parent; text: t("btn_close", "Close"); color: colors ? colors.text : "#fff"; font.pixelSize: 13; font.bold: true }
@@ -313,9 +324,9 @@ Rectangle {
 
             // Langue
             Row {
-                spacing: 10
+                spacing: 8
                 Text {
-                    width: 150
+                    width: 140
                     anchors.verticalCenter: parent.verticalCenter
                     text: t("dlg_about_lang", "Language")
                     color: colors ? colors.textMuted : "#8ea6c2"
@@ -342,9 +353,9 @@ Rectangle {
 
             // Theme
             Row {
-                spacing: 10
+                spacing: 8
                 Text {
-                    width: 150
+                    width: 140
                     anchors.verticalCenter: parent.verticalCenter
                     text: t("dlg_about_theme", "Theme")
                     color: colors ? colors.textMuted : "#8ea6c2"
@@ -368,6 +379,33 @@ Rectangle {
                 }
             }
 
+            // Position panneau lateral (Gauche / Droite)
+            Row {
+                spacing: 8
+                Text {
+                    width: 140
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: t("dlg_about_sidebar", "Sidebar")
+                    color: colors ? colors.textMuted : "#8ea6c2"
+                    font.pixelSize: 15
+                    font.bold: true
+                }
+                Repeater {
+                    model: [
+                        { id: "left", label: t("side_left", "Left") },
+                        { id: "right", label: t("side_right", "Right") }
+                    ]
+                    Rectangle {
+                        width: 132; height: 38; radius: 8
+                        property bool active: root.sidebarPos === modelData.id
+                        color: active ? (colors ? colors.accent : "#2e9bff") : (colors ? colors.panelAlt : "#172840")
+                        border.width: 1; border.color: active ? (colors ? colors.accent : "#2e9bff") : (colors ? colors.border : "#284463")
+                        Text { anchors.centerIn: parent; text: modelData.label; color: active ? "#ffffff" : (colors ? colors.text : "#fff"); font.pixelSize: 14; font.bold: true }
+                        MouseArea { anchors.fill: parent; onClicked: root.changeSidebarPos(modelData.id) }
+                    }
+                }
+            }
+
             // Statut Demon + Espace /fs/images
             Rectangle {
                 width: parent.width
@@ -380,10 +418,14 @@ Rectangle {
                 Column {
                     anchors.left: parent.left
                     anchors.leftMargin: 14
+                    anchors.right: aboutScanBtn.left
+                    anchors.rightMargin: 10
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 6
                     Text {
-                        text: t("dlg_about_daemon", "Daemon") + " : " + (root.daemonAlive ? (t("daemon_active", "Active") + " (PID " + (daemonStatus && daemonStatus.pid ? daemonStatus.pid : "?") + ")") : (t("daemon_offline", "Offline") + (root.daemonErr ? " [" + root.daemonErr + "]" : "")))
+                        width: parent.width
+                        elide: Text.ElideRight
+                        text: t("dlg_about_daemon", "Helper") + " : " + (root.daemonAlive ? (t("daemon_active", "Active") + " (PID " + (daemonStatus && daemonStatus.pid ? daemonStatus.pid : "?") + ")") : (t("daemon_offline", "Offline") + (root.daemonErr ? " [" + root.daemonErr + "]" : "")))
                         color: root.daemonAlive ? (colors ? colors.rwText : "#86efac") : (colors ? colors.danger : "#e74c3c")
                         font.pixelSize: 14
                         font.bold: true
@@ -396,10 +438,11 @@ Rectangle {
                 }
 
                 Rectangle {
+                    id: aboutScanBtn
                     anchors.right: parent.right
                     anchors.rightMargin: 14
                     anchors.verticalCenter: parent.verticalCenter
-                    width: 120; height: 40; radius: 8
+                    width: 112; height: 40; radius: 8
                     color: colors ? colors.panelAlt : "#172840"
                     border.width: 1; border.color: colors ? colors.border : "#284463"
                     Text { anchors.centerIn: parent; text: t("btn_refresh", "Scan"); color: colors ? colors.text : "#fff"; font.pixelSize: 14; font.bold: true }
@@ -432,11 +475,11 @@ Rectangle {
         }
     }
 
-    // --- 4. Lecteur README integre ---
+    // --- 4. Lecteur README integre (avec scrollbar) ---
     Rectangle {
         anchors.centerIn: parent
-        width: 760
-        height: 382
+        width: Math.min(parent.width - 24, 760)
+        height: Math.min(parent.height - 24, 440)
         radius: 14
         visible: root.activeDialog === "readme"
         color: colors ? colors.panel : "#111e30"
@@ -478,7 +521,9 @@ Rectangle {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.bottom: parent.bottom
-            anchors.margins: 12
+            anchors.leftMargin: 14
+            anchors.rightMargin: 14
+            anchors.bottomMargin: 12
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             contentWidth: width
@@ -486,13 +531,18 @@ Rectangle {
 
             Text {
                 id: rmBody
-                width: readmeFlick.width
+                width: readmeFlick.width - 10
                 text: root.readmeText
                 color: colors ? colors.text : "#eef4fb"
                 font.pixelSize: 13
                 wrapMode: Text.WordWrap
                 textFormat: Text.PlainText
             }
+        }
+
+        SyncFilesScrollBar {
+            target: readmeFlick
+            barColor: colors ? colors.accent : "#2e9bff"
         }
     }
 }

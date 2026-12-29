@@ -1,0 +1,46 @@
+{
+    "shortcuts": [
+      {
+        "id": "usb",
+        "nom": "USB",
+        "labelKey": "shortcut_usb",
+        "path": "/fs/usb",
+        "mode": "USB"
+      },
+      {
+        "id": "apps",
+        "nom": "Apps",
+        "labelKey": "shortcut_apps",
+        "path": "/fs/images/fmods_apps_data",
+        "mode": "RW"
+      },
+      {
+        "id": "mods",
+        "nom": "Mods",
+        "labelKey": "shortcut_mods",
+        "path": "/fs/images/fmods_mods_data",
+        "mode": "RW"
+      },
+      {
+        "id": "mp",
+        "nom": "MP",
+        "labelKey": "shortcut_mp",
+        "path": "/fs/mp",
+        "mode": "RO"
+      },
+      {
+        "id": "rwdata",
+        "nom": "RWData",
+        "labelKey": "shortcut_rwdata",
+        "path": "/fs/rwdata",
+        "mode": "RO"
+      },
+      {
+        "id": "tmpfs",
+        "nom": "TMP",
+        "labelKey": "shortcut_tmp",
+        "path": "/fs/tmpfs",
+        "mode": "RO"
+      }
+    ]
+  }

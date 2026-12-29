@@ -1,6 +1,6 @@
 $ErrorActionPreference = "Stop"
 
-# BUILD Mod - SyncFiles (modele _SAMPLES via project.json)
+# BUILD App - SyncFiles v2.0 (modele _SAMPLES via project.json)
 
 $Base       = $PSScriptRoot
 $ConfigPath = Join-Path $Base "project.json"
@@ -12,7 +12,6 @@ if (-not (Test-Path $ConfigPath)) { throw "Fichier project.json introuvable : $C
 $Cfg = Get-Content -Path $ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
 
 $ModVersion = $Cfg.version
-$ModName    = $Cfg.modName
 $FancyName  = $Cfg.fancyName
 $AppId      = $Cfg.appId
 $AppAuthor  = $Cfg.appAuthor
@@ -41,7 +40,7 @@ function Copy-Binary($Source, $Dest) {
     Copy-Item $Source $Dest -Force
 }
 
-# 1. Regenerer images et icones
+# 1. Regenere images et icones
 if (Test-Path (Join-Path $Base "build_images.ps1")) { & (Join-Path $Base "build_images.ps1") }
 if (Test-Path (Join-Path $Base "build_icons.ps1"))  { & (Join-Path $Base "build_icons.ps1") }
 
@@ -53,18 +52,17 @@ $SyncMyMod = Join-Path $ModRoot "SyncMyMod"
 New-Item -ItemType Directory -Path $SyncMyMod -Force | Out-Null
 New-Item -ItemType File -Path "$ModRoot\DONTINDX.MSA" -Force | Out-Null
 
-# 2. autoinstall.sh
+# 2. autoinstall.sh (Revision 8)
 Copy-AsUnixText "$Base\installeurs\autoinstall.sh" "$SyncMyMod\autoinstall.sh" @{
-    '^MODNAME="[^"]*"'    = "MODNAME=""$ModName"""
-    '^FANCYNAME="[^"]*"'  = "FANCYNAME=""$FancyName"""
     '^APP_VERSION="[^"]*"' = "APP_VERSION=""$ModVersion"""
-    '^AUTHOR="[^"]*"'     = "AUTHOR=""$Author"""
-    '^APP_ID="[^"]*"'     = "APP_ID=""$AppId"""
-    '^APP_AUTHOR="[^"]*"' = "APP_AUTHOR=""$AppAuthor"""
-    '^APP_FOLDER="[^"]*"' = "APP_FOLDER=""$AppFolder"""
+    '^AUTHOR="[^"]*"'      = "AUTHOR=""$Author"""
+    '^APP_ID="[^"]*"'      = "APP_ID=""$AppId"""
+    '^APP_AUTHOR="[^"]*"'  = "APP_AUTHOR=""$AppAuthor"""
+    '^APP_FOLDER="[^"]*"'  = "APP_FOLDER=""$AppFolder"""
+    '^APP_NAME="[^"]*"'    = "APP_NAME=""$FancyName"""
 }
 
-# 3. Application QML (arborescence complete avec components, views et assets)
+# 3. Application QML (arborescence complete)
 $AppDst = "$SyncMyMod\files\app"
 
 Copy-AsUnixText "$Base\App\qml\SyncFiles.qml" "$AppDst\SyncFiles.qml" @{
@@ -82,21 +80,24 @@ Get-ChildItem "$Base\App\qml\assets\*.png" | ForEach-Object {
     Copy-Binary $_.FullName "$AppDst\assets\$($_.Name)"
 }
 
-# uninstall.sh dans files\app\ (emplacement attendu par app_delete.sh sur la voiture)
-Copy-AsUnixText "$Base\App\scripts\uninstall.sh" "$AppDst\uninstall.sh" @{
-    '^MODNAME="[^"]*"' = "MODNAME=""$ModName"""
-}
+# uninstall.sh dans files\app\ (emplacement attendu par app_delete.sh)
+Copy-AsUnixText "$Base\App\scripts\uninstall.sh" "$AppDst\uninstall.sh"
 
 # Icones de l'application
 Copy-Binary "$Base\installeurs\assets\Icon_active.png"        "$AppDst\Icon_active.png"
 Copy-Binary "$Base\installeurs\assets\Icon_activepressed.png" "$AppDst\Icon_activepressed.png"
 
-# 4. Daemon QNX
+# 4. Helper script (/fs/mp/scripts/fmods/) + shortcuts.json
 Copy-AsUnixText "$Base\App\scripts\syncfiles_daemon.sh" "$SyncMyMod\files\scripts\syncfiles_daemon.sh"
+Copy-AsUnixText "$Base\App\shortcuts.json" "$SyncMyMod\files\shortcuts.json"
 
 # 5. Langues JSON
-Get-ChildItem "$Base\App\langs\*.json" | ForEach-Object {
-    Copy-AsUnixText $_.FullName "$SyncMyMod\files\langs\$($_.Name)"
+$LangFiles = Get-ChildItem "$Base\App\langs\*.json" -ErrorAction SilentlyContinue
+if (-not $LangFiles -or $LangFiles.Count -eq 0) {
+    throw "Aucun fichier JSON trouve dans $Base\App\langs\"
+}
+foreach ($j in $LangFiles) {
+    Copy-AsUnixText $j.FullName "$SyncMyMod\files\langs\$($j.Name)"
 }
 
 # 6. Images d'installation 800x480
@@ -104,13 +105,13 @@ foreach ($img in @("installation_completed.png", "installation_updated.png", "in
     Copy-Binary "$Base\installeurs\assets\$img" "$SyncMyMod\$img"
 }
 
-# 7. Documentation Markdown (racine de la cle + docs de l'app)
-Get-ChildItem "$Base\App\docs\*.md" | ForEach-Object {
+# 7. Documentation README*.md uniquement (racine ZIP + embarquee dans l'app)
+Get-ChildItem "$Base\App\docs\README*.md" | ForEach-Object {
     Copy-AsUnixText $_.FullName "$ModRoot\$($_.Name)"
     Copy-AsUnixText $_.FullName "$SyncMyMod\files\docs\$($_.Name)"
 }
 
-# 8. Archive ZIP finale
+# 8. Archive finale
 $ZipDest = Join-Path $OutDir $ZipName
 Compress-Archive -Path "$ModRoot\*" -DestinationPath $ZipDest -Force
 

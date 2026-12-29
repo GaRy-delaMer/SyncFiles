@@ -1,4 +1,5 @@
 import QtQuick 2.6
+import "../components"
 
 Rectangle {
     id: root
@@ -10,21 +11,19 @@ Rectangle {
     signal requestSlice(string path, string mode)
     signal closed()
 
-    property string mode: ""              // "image" ou "text"
+    property string mode: ""
     property string filePath: ""
     property string fileName: ""
     property real fileSize: 0
     property var imageList: []
     property int imageIndex: 0
 
-    // Image options
     property bool imgZoomed: false
     property bool imgTooLarge: false
     property bool showInfo: false
-    property real maxImageBytes: 10485760 // 10 Mo
+    property real maxImageBytes: 10485760
 
-    // Text options
-    property real maxDirectTextBytes: 131072 // 128 Ko
+    property real maxDirectTextBytes: 131072
     property string textContent: ""
     property bool textLoading: false
     property bool textError: false
@@ -150,16 +149,14 @@ Rectangle {
         closed()
     }
 
-    // Bloque les taps vers la liste en dessous
     MouseArea { anchors.fill: parent }
 
-    // --- Barre superieure Visionneuse (46 px) ---
     Rectangle {
         id: topBar
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
-        height: 46
+        height: 48
         color: colors ? colors.panel : "#111e30"
 
         Rectangle {
@@ -172,7 +169,7 @@ Rectangle {
 
         Text {
             anchors.left: parent.left
-            anchors.leftMargin: 10
+            anchors.leftMargin: 12
             anchors.right: topControls.left
             anchors.rightMargin: 10
             anchors.verticalCenter: parent.verticalCenter
@@ -190,9 +187,8 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             spacing: 6
 
-            // Controles Image
             Rectangle {
-                width: 62; height: 34; radius: 7
+                width: 60; height: 34; radius: 7
                 visible: root.mode === "image" && root.imageList.length > 1
                 color: colors ? colors.panelAlt : "#172840"
                 border.width: 1; border.color: colors ? colors.border : "#284463"
@@ -201,7 +197,7 @@ Rectangle {
             }
 
             Rectangle {
-                width: 62; height: 34; radius: 7
+                width: 60; height: 34; radius: 7
                 visible: root.mode === "image" && root.imageList.length > 1
                 color: colors ? colors.panelAlt : "#172840"
                 border.width: 1; border.color: colors ? colors.border : "#284463"
@@ -210,16 +206,11 @@ Rectangle {
             }
 
             Rectangle {
-                width: 74; height: 34; radius: 7
+                width: 66; height: 34; radius: 7
                 visible: root.mode === "image" && !root.imgTooLarge
                 color: root.imgZoomed ? (colors ? colors.accent : "#2e9bff") : (colors ? colors.panelAlt : "#172840")
                 border.width: 1; border.color: colors ? colors.border : "#284463"
-                Text {
-                    anchors.centerIn: parent
-                    text: root.imgZoomed ? "2x" : "1x"
-                    color: root.imgZoomed ? "#ffffff" : (colors ? colors.text : "#fff")
-                    font.pixelSize: 13; font.bold: true
-                }
+                Text { anchors.centerIn: parent; text: root.imgZoomed ? "2x" : "1x"; color: root.imgZoomed ? "#ffffff" : (colors ? colors.text : "#fff"); font.pixelSize: 13; font.bold: true }
                 MouseArea { anchors.fill: parent; onClicked: root.imgZoomed = !root.imgZoomed }
             }
 
@@ -228,16 +219,10 @@ Rectangle {
                 visible: root.mode === "image"
                 color: root.showInfo ? (colors ? colors.accent : "#2e9bff") : (colors ? colors.panelAlt : "#172840")
                 border.width: 1; border.color: colors ? colors.border : "#284463"
-                Text {
-                    anchors.centerIn: parent
-                    text: t("btn_info", "Info")
-                    color: root.showInfo ? "#ffffff" : (colors ? colors.text : "#fff")
-                    font.pixelSize: 13; font.bold: true
-                }
+                Text { anchors.centerIn: parent; text: t("btn_info", "Info"); color: root.showInfo ? "#ffffff" : (colors ? colors.text : "#fff"); font.pixelSize: 13; font.bold: true }
                 MouseArea { anchors.fill: parent; onClicked: root.showInfo = !root.showInfo }
             }
 
-            // Controles Texte
             Rectangle {
                 width: 66; height: 34; radius: 7
                 visible: root.mode === "text" && root.textIsLarge
@@ -295,9 +280,8 @@ Rectangle {
                 MouseArea { anchors.fill: parent; onClicked: if (root.textFontSize < 22) root.textFontSize += 2 }
             }
 
-            // Bouton Fermer
             Rectangle {
-                width: 78; height: 34; radius: 7
+                width: 80; height: 34; radius: 7
                 color: colors ? colors.danger : "#e74c3c"
                 Text { anchors.centerIn: parent; text: t("btn_close", "Close"); color: "#ffffff"; font.pixelSize: 13; font.bold: true }
                 MouseArea { anchors.fill: parent; onClicked: root.closeViewer() }
@@ -305,7 +289,6 @@ Rectangle {
         }
     }
 
-    // --- Zone Image ---
     Flickable {
         id: imgFlick
         anchors.top: topBar.bottom
@@ -344,13 +327,13 @@ Rectangle {
         }
     }
 
-    // Info epinglee a l'ecran meme en zoom 2x (hors du Flickable)
+    // Pavé info hors du Flickable (toujours visible en zoom 2x, zéro boucle d'ancrage)
     Rectangle {
         anchors.left: parent.left
         anchors.leftMargin: 12
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 12
-        width: infoCol.implicitWidth + 24
+        width: Math.min(parent.width - 24, infoCol.implicitWidth + 24)
         height: infoCol.implicitHeight + 16
         radius: 10
         color: colors ? colors.overlay : "#dd0a1320"
@@ -362,7 +345,7 @@ Rectangle {
             id: infoCol
             anchors.centerIn: parent
             spacing: 3
-            Text { text: root.filePath; color: "#ffffff"; font.pixelSize: 12; width: 520; elide: Text.ElideLeft }
+            Text { text: root.filePath; color: "#ffffff"; font.pixelSize: 12; width: Math.min(540, root.width - 60); elide: Text.ElideLeft }
             Text {
                 text: fmtSize(root.fileSize) + "  |  " + (root.imageList.length > 0 ? ((root.imageIndex + 1) + "/" + root.imageList.length) : "1/1")
                 color: "#cbd5e1"
@@ -371,7 +354,6 @@ Rectangle {
         }
     }
 
-    // --- Bandeau info gros fichier texte ---
     Rectangle {
         id: largeBanner
         anchors.top: topBar.bottom
@@ -389,7 +371,6 @@ Rectangle {
         }
     }
 
-    // --- Zone Texte ---
     Flickable {
         id: textFlick
         anchors.top: largeBanner.visible ? largeBanner.bottom : topBar.bottom
@@ -406,7 +387,7 @@ Rectangle {
             id: textBody
             x: 10
             y: 8
-            width: root.textWrap ? (textFlick.width - 20) : undefined
+            width: root.textWrap ? (textFlick.width - 26) : undefined
             text: root.textLoading ? t("viewer_loading", "Loading...") : root.textContent
             color: root.textError ? (colors ? colors.danger : "#e74c3c") : (colors ? colors.text : "#eef4fb")
             font.family: "monospace"
@@ -414,5 +395,16 @@ Rectangle {
             textFormat: Text.PlainText
             wrapMode: root.textWrap ? Text.WrapAnywhere : Text.NoWrap
         }
+    }
+
+    SyncFilesScrollBar {
+        target: textFlick
+        barColor: colors ? colors.accent : "#2e9bff"
+    }
+
+    SyncFilesScrollBar {
+        target: textFlick
+        horizontal: true
+        barColor: colors ? colors.accent : "#2e9bff"
     }
 }

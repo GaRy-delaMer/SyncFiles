@@ -6,26 +6,39 @@ import "views"
 
 Rectangle {
     id: root
-    width: 800
-    height: 480
+    width: parent && parent.width > 0 ? parent.width : 800
+    height: parent && parent.height > 0 ? parent.height : 480
     color: colors.bg
 
-    // ---- Config & Chemins ----
-    property string modVersion: "1.1"
-    property string dataDir: "/fs/images/fmods_mods_data/syncfiles"
+    // ---- Config & Chemins (convention Au{R}oN / fmods_apps_data) ----
+    property string modVersion: "2.0"
+    property string dataDir: "/fs/images/fmods_apps_data/SyncFiles"
     property string configPath: dataDir + "/config.json"
+    property string shortcutsPath: dataDir + "/shortcuts.json"
     property string ipcDir: "/fs/tmpfs/syncfiles"
     property string cmdPath: ipcDir + "/cmd.txt"
     property string statusPath: ipcDir + "/status.json"
 
-    // APP_HIDETITLE="false" -> barre SYNC 3 native occupe ~75 px en haut
-    property int topTitleBarOffset: 75
+    // ---- Preferences & Etat UI ----
+    property string themeMode: "auto"      // "auto", "dark", "light"
+    property string sortMode: "date"       // "name", "size", "date"
+    property string sidebarPos: "left"     // "left", "right"
+    property bool sidebarOpen: true
+    property string viewFocus: "split"     // "split", "folders", "files"
 
-    // ---- Etat UI & Preferences ----
-    property string themeMode: "auto"     // "auto", "dark", "light"
-    property string sortMode: "name"      // "name", "size"
-    property string currentPath: "/fs/images/fmods_mods_data"
+    property string currentPath: "/fs/images/fmods_apps_data"
+    property bool forcedRoShortcut: false
     property bool currentWritable: false
+
+    // Raccourcis charges depuis shortcuts.json (+ repli integre)
+    property var shortcutsList: [
+        { id: "usb",    nom: "USB",    labelKey: "shortcut_usb",    path: "/fs/usb",                   mode: "USB" },
+        { id: "apps",   nom: "Apps",   labelKey: "shortcut_apps",   path: "/fs/images/fmods_apps_data", mode: "RW" },
+        { id: "mods",   nom: "Mods",   labelKey: "shortcut_mods",   path: "/fs/images/fmods_mods_data", mode: "RW" },
+        { id: "mp",     nom: "MP",     labelKey: "shortcut_mp",     path: "/fs/mp",                    mode: "RO" },
+        { id: "rwdata", nom: "RWData", labelKey: "shortcut_rwdata", path: "/fs/rwdata",                mode: "RO" },
+        { id: "tmpfs",  nom: "TMP",    labelKey: "shortcut_tmp",    path: "/fs/tmpfs",                 mode: "RO" }
+    ]
 
     // Selection & Presse-papier
     property bool hasSelection: false
@@ -35,7 +48,7 @@ Rectangle {
     property var selSize: 0
 
     property bool hasClipboard: false
-    property string clipMode: ""          // "copy" ou "cut"
+    property string clipMode: ""           // "copy" ou "cut"
     property string clipPath: ""
     property string clipName: ""
 
@@ -50,7 +63,6 @@ Rectangle {
     property string pendingSlicePath: ""
     property string pendingSliceMode: ""
     property int reqCounter: 1
-    property int lastPollOkMs: 0
     property int waitTicks: 0
 
     // Toast feedback
@@ -114,7 +126,7 @@ Rectangle {
         overlay: "#dc060c14"
     })
 
-    // ---- Helpers Chemins & Securite ----
+    // ---- Helpers Chemins & Securite (miroir de syncfiles_daemon.sh) ----
 
     function cleanPath(p) {
         var s = String(p || "")
@@ -152,43 +164,63 @@ Rectangle {
         return false
     }
 
-    function isWritableDir(path) {
+    function isSystemWritableDir(path) {
         var p = cleanPath(path)
-        if (p === "/fs/images/fmods_mods_data" || p.indexOf("/fs/images/fmods_mods_data/") === 0) {
-            return true
-        }
+        if (p === "/fs/images/fmods_mods_data" || p.indexOf("/fs/images/fmods_mods_data/") === 0) return true
+        if (p === "/fs/images/fmods_apps_data" || p.indexOf("/fs/images/fmods_apps_data/") === 0) return true
         return isUsbPortRw(p)
+    }
+
+    function isWritableDir(path) {
+        if (forcedRoShortcut) return false
+        return isSystemWritableDir(path)
     }
 
     function isProtectedSelf(path) {
         var p = cleanPath(path)
-        if (p === "/fs/images/fmods_mods_data/syncfiles") return true
-        if (p === "/fs/images/fmods_mods_data/syncfiles/langs" || p.indexOf("/fs/images/fmods_mods_data/syncfiles/langs/") === 0) return true
-        if (p === "/fs/images/fmods_mods_data/syncfiles/docs" || p.indexOf("/fs/images/fmods_mods_data/syncfiles/docs/") === 0) return true
+        if (p === "/fs/images/fmods_apps_data/SyncFiles") return true
+        if (p === "/fs/images/fmods_apps_data/SyncFiles/langs" || p.indexOf("/fs/images/fmods_apps_data/SyncFiles/langs/") === 0) return true
+        if (p === "/fs/images/fmods_apps_data/SyncFiles/docs" || p.indexOf("/fs/images/fmods_apps_data/SyncFiles/docs/") === 0) return true
+        if (p === "/fs/images/fmods_apps_data/SyncFiles/shortcuts.json") return true
+        if (p === "/fs/images/fmods_apps_data/SyncFiles/config.json") return true
         return false
     }
 
     function isWritableItem(path) {
+        if (forcedRoShortcut) return false
         var p = cleanPath(path)
         if (isProtectedSelf(p)) return false
         if (p.indexOf("/fs/images/fmods_mods_data/") === 0) return true
-        for (var i = 0; i < 4; i++) {
+        if (p.indexOf("/fs/images/fmods_apps_data/") === 0) return true
+        for (var i = 0; i < 8; i++) {
             var up = "/fs/usb" + i
             if (p.indexOf(up + "/") === 0 && isUsbPortRw(p)) return true
         }
         return false
     }
 
-    function isOtherModData(path) {
+    function isOtherModOrApp(path) {
         var p = cleanPath(path)
-        if (p.indexOf("/fs/images/fmods_mods_data/") !== 0) return false
-        if (p.indexOf("/fs/images/fmods_mods_data/syncfiles") === 0) return false
-        return true
+        if (p.indexOf("/fs/images/fmods_mods_data/") === 0) return true
+        if (p.indexOf("/fs/images/fmods_apps_data/") === 0 && p.indexOf("/fs/images/fmods_apps_data/SyncFiles") !== 0) return true
+        return false
+    }
+
+    function isShortcutReadOnly(item) {
+        if (!item) return true
+        if (String(item.mode || "").toUpperCase() === "RO") return true
+        return !isSystemWritableDir(String(item.path || ""))
+    }
+
+    function shortcutLabel(item) {
+        if (!item) return ""
+        if (item.labelKey) return sfI18n.tr(item.labelKey, item.nom || item.labelKey)
+        return String(item.nom || item.label || item.path || "")
     }
 
     function canGoUp(path) {
         var p = cleanPath(path)
-        if (p === "/fs/usb0" || p === "/fs/usb1" || p === "/fs/usb2" || p === "/fs/usb3") return false
+        if (/^\/fs\/usb[0-7]$/.test(p)) return false
         if (p === "/fs/images" || p === "/fs/mp" || p === "/fs/rwdata" || p === "/fs/tmpfs") return false
         return p.lastIndexOf("/") > 0
     }
@@ -200,18 +232,24 @@ Rectangle {
         return p.substring(0, idx)
     }
 
-    function navigateTo(path) {
+    function navigateTo(path, forceRo) {
         var p = cleanPath(path)
         if (!p || p.indexOf("/fs/usb8") === 0) return
         clearSelection()
+        if (forceRo !== undefined) {
+            forcedRoShortcut = Boolean(forceRo)
+        }
         currentPath = p
         currentWritable = isWritableDir(p)
-        folderModel.folder = "file://" + p
+        viewFocus = "split"
+        dirsModel.folder = "file://" + p
+        filesModel.folder = "file://" + p
     }
 
     function refreshList() {
         var p = currentPath
-        folderModel.folder = ""
+        dirsModel.folder = ""
+        filesModel.folder = ""
         refreshTimer.targetPath = p
         refreshTimer.restart()
     }
@@ -224,12 +262,41 @@ Rectangle {
         selSize = 0
     }
 
+    function selectItem(name, isDir, sizeBytes) {
+        var fullP = currentPath + "/" + name
+        if (hasSelection && selPath === fullP) {
+            clearSelection()
+        } else {
+            hasSelection = true
+            selPath = fullP
+            selName = name
+            selIsDir = Boolean(isDir)
+            selSize = sizeBytes || 0
+        }
+    }
+
     function formatSize(bytes) {
         var b = Number(bytes || 0)
         if (isNaN(b) || b < 0) return "0 B"
         if (b < 1024) return b + " B"
         if (b < 1048576) return (b / 1024).toFixed(1) + " KB"
         return (b / 1048576).toFixed(2) + " MB"
+    }
+
+    function formatKbShort(kb) {
+        var k = Number(kb || 0)
+        if (k <= 0) return "0 MB"
+        if (k >= 1048576) return (k / 1048576).toFixed(1) + " GB"
+        return Math.round(k / 1024) + " MB"
+    }
+
+    function formatDate(dt) {
+        try {
+            if (dt && typeof dt.getTime === "function" && !isNaN(dt.getTime()) && dt.getFullYear() >= 2000) {
+                return Qt.formatDateTime(dt, "dd/MM/yyyy hh:mm")
+            }
+        } catch (e) {}
+        return ""
     }
 
     function getExt(name) {
@@ -248,12 +315,24 @@ Rectangle {
                ext === "csv" || ext === "xml" || ext === "conf" || ext === "diag"
     }
 
-    function iconForItem(name, isDir) {
-        if (isDir) return "assets/folder.png"
+    function iconForFile(name) {
         var ext = getExt(name)
         if (isImageExt(ext)) return "assets/file_img.png"
         if (isTextExt(ext)) return "assets/file_txt.png"
         return "assets/file_other.png"
+    }
+
+    function cycleSortMode() {
+        if (sortMode === "name") sortMode = "size"
+        else if (sortMode === "size") sortMode = "date"
+        else sortMode = "name"
+        saveConfig()
+    }
+
+    function sortLabel() {
+        if (sortMode === "size") return sfI18n.tr("btn_sort_size")
+        if (sortMode === "date") return sfI18n.tr("btn_sort_date")
+        return sfI18n.tr("btn_sort_name")
     }
 
     function showToast(msg, isError) {
@@ -265,15 +344,13 @@ Rectangle {
 
     function collectImagesInFolder() {
         var list = []
-        for (var i = 0; i < folderModel.count; i++) {
-            var isD = folderModel.get(i, "fileIsDir")
-            if (isD) continue
-            var nm = folderModel.get(i, "fileName")
+        for (var i = 0; i < filesModel.count; i++) {
+            var nm = filesModel.get(i, "fileName")
             if (isImageExt(getExt(nm))) {
                 list.push({
                     path: currentPath + "/" + nm,
                     name: nm,
-                    size: folderModel.get(i, "fileSize")
+                    size: filesModel.get(i, "fileSize")
                 })
             }
         }
@@ -293,15 +370,15 @@ Rectangle {
         } else if (isTextExt(ext)) {
             viewer.openText(fullPath, name, sizeBytes)
         } else {
-            hasSelection = true
-            selPath = fullPath
-            selName = name
-            selIsDir = false
-            selSize = sizeBytes
+            selectItem(name, false, sizeBytes)
         }
     }
 
-    // ---- Persistance Config (config.json) ----
+    function exitApp() {
+        try { back() } catch (e) {}
+    }
+
+    // ---- Persistance Config & Shortcuts JSON ----
 
     function loadConfig() {
         try {
@@ -312,7 +389,9 @@ Rectangle {
                 var c = JSON.parse(x.responseText)
                 if (c.langMode) sfI18n.applyMode(c.langMode)
                 if (c.themeMode === "auto" || c.themeMode === "dark" || c.themeMode === "light") themeMode = c.themeMode
-                if (c.sortMode === "name" || c.sortMode === "size") sortMode = c.sortMode
+                if (c.sortMode === "name" || c.sortMode === "size" || c.sortMode === "date") sortMode = c.sortMode
+                if (c.sidebarPos === "left" || c.sidebarPos === "right") sidebarPos = c.sidebarPos
+                if (c.sidebarOpen !== undefined) sidebarOpen = Boolean(c.sidebarOpen)
             }
         } catch (e) {}
     }
@@ -322,11 +401,34 @@ Rectangle {
             var payload = JSON.stringify({
                 langMode: sfI18n.langMode,
                 themeMode: themeMode,
-                sortMode: sortMode
+                sortMode: sortMode,
+                sidebarPos: sidebarPos,
+                sidebarOpen: sidebarOpen
             })
             var x = new XMLHttpRequest()
             x.open("PUT", "file://" + configPath, false)
             x.send(payload)
+        } catch (e) {}
+    }
+
+    function loadShortcuts() {
+        try {
+            var x = new XMLHttpRequest()
+            x.open("GET", "file://" + shortcutsPath, false)
+            x.send(null)
+            if ((x.status === 0 || x.status === 200) && x.responseText) {
+                var parsed = JSON.parse(x.responseText)
+                if (parsed && parsed.shortcuts && parsed.shortcuts.length > 0) {
+                    var clean = []
+                    for (var i = 0; i < parsed.shortcuts.length; i++) {
+                        var it = parsed.shortcuts[i]
+                        if (it && it.path && String(it.path).indexOf("/fs/usb8") !== 0) {
+                            clean.push(it)
+                        }
+                    }
+                    if (clean.length > 0) shortcutsList = clean
+                }
+            }
         } catch (e) {}
     }
 
@@ -378,7 +480,6 @@ Rectangle {
                 daemonStatus = st
                 daemonAlive = true
                 daemonErr = ""
-                lastPollOkMs = Date.now()
                 currentWritable = isWritableDir(currentPath)
 
                 if (busy && st.reqId === pendingReqId) {
@@ -432,33 +533,29 @@ Rectangle {
         }
     }
 
-    function openUsbShortcut() {
-        var mounted = getMountedUsbs()
-        if (mounted.length === 0) {
-            showToast(sfI18n.tr("label_no_usb"), true)
-            sendCommand("SCAN", "", "", false)
-        } else if (mounted.length === 1) {
-            navigateTo(mounted[0].path)
-        } else {
-            dialogs.openUsbPicker(mounted)
-        }
-    }
+    // ---- Composants & Modeles ----
 
-    // ---- Composants Internes ----
+    SyncFilesI18n { id: sfI18n }
 
-    SyncFilesI18n {
-        id: sfI18n
+    FolderListModel {
+        id: dirsModel
+        folder: "file:///fs/images/fmods_apps_data"
+        showDirs: true
+        showFiles: false
+        showDotAndDotDot: false
+        showHidden: true
+        sortField: FolderListModel.Name
     }
 
     FolderListModel {
-        id: folderModel
-        folder: "file:///fs/images/fmods_mods_data"
-        showDirs: true
+        id: filesModel
+        folder: "file:///fs/images/fmods_apps_data"
+        showDirs: false
         showFiles: true
-        showDirsFirst: true
         showDotAndDotDot: false
         showHidden: true
-        sortField: sortMode === "size" ? FolderListModel.Size : FolderListModel.Name
+        sortField: root.sortMode === "size" ? FolderListModel.Size : (root.sortMode === "date" ? FolderListModel.Time : FolderListModel.Name)
+        sortReversed: root.sortMode === "date"
     }
 
     Timer {
@@ -467,7 +564,8 @@ Rectangle {
         interval: 60
         repeat: false
         onTriggered: {
-            folderModel.folder = "file://" + targetPath
+            dirsModel.folder = "file://" + targetPath
+            filesModel.folder = "file://" + targetPath
         }
     }
 
@@ -486,360 +584,225 @@ Rectangle {
         onTriggered: root.toastVisible = false
     }
 
-    // ---- Zone Utile (sous la barre SYNC 3 de 75 px) ----
-    Item {
-        id: workspace
+    // ---- Barre Haute Plein Ecran (48 px) ----
+    Rectangle {
+        id: topBar
         anchors.top: parent.top
-        anchors.topMargin: root.topTitleBarOffset
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.bottom: parent.bottom
+        height: 48
+        color: colors.panel
 
-        // --- Ligne 1 : Raccourcis + Badge RO/RW + A propos (46 px) ---
         Rectangle {
-            id: shortcutBar
-            anchors.top: parent.top
+            anchors.bottom: parent.bottom
             anchors.left: parent.left
             anchors.right: parent.right
-            height: 46
-            color: colors.panel
-
-            Rectangle {
-                anchors.bottom: parent.bottom
-                anchors.left: parent.left
-                anchors.right: parent.right
-                height: 1
-                color: colors.border
-            }
-
-            Row {
-                anchors.left: parent.left
-                anchors.leftMargin: 8
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: 6
-
-                // USB
-                Rectangle {
-                    id: usbShortcutBtn
-                    width: 84
-                    height: 36
-                    radius: 8
-                    property bool usbReady: root.getMountedUsbs().length > 0
-                    color: (root.currentPath.indexOf("/fs/usb") === 0) ? colors.accent : colors.panelAlt
-                    border.width: 1
-                    border.color: (root.currentPath.indexOf("/fs/usb") === 0) ? colors.accent : (usbReady ? colors.rwBorder : colors.border)
-
-                    Row {
-                        anchors.centerIn: parent
-                        spacing: 5
-                        Image {
-                            width: 18
-                            height: 18
-                            source: "assets/usb.png"
-                            anchors.verticalCenter: parent.verticalCenter
-                        }
-                        Text {
-                            text: sfI18n.tr("shortcut_usb") + (root.getMountedUsbs().length > 1 ? " (" + root.getMountedUsbs().length + ")" : "")
-                            color: (root.currentPath.indexOf("/fs/usb") === 0) ? colors.accentText : colors.text
-                            font.pixelSize: 14
-                            font.bold: true
-                            anchors.verticalCenter: parent.verticalCenter
-                        }
-                        Rectangle {
-                            width: 8
-                            height: 8
-                            radius: 4
-                            color: "#2ecc71"
-                            visible: usbShortcutBtn.usbReady
-                            anchors.verticalCenter: parent.verticalCenter
-                        }
-                    }
-                    MouseArea { anchors.fill: parent; onClicked: root.openUsbShortcut() }
-                }
-
-                // Mods Data
-                Rectangle {
-                    width: 72
-                    height: 36
-                    radius: 8
-                    color: (root.currentPath.indexOf("/fs/images/fmods_mods_data") === 0) ? colors.accent : colors.panelAlt
-                    border.width: 1
-                    border.color: (root.currentPath.indexOf("/fs/images/fmods_mods_data") === 0) ? colors.accent : colors.border
-                    Text {
-                        anchors.centerIn: parent
-                        text: sfI18n.tr("shortcut_mods")
-                        color: (root.currentPath.indexOf("/fs/images/fmods_mods_data") === 0) ? colors.accentText : colors.text
-                        font.pixelSize: 14
-                        font.bold: true
-                    }
-                    MouseArea { anchors.fill: parent; onClicked: root.navigateTo("/fs/images/fmods_mods_data") }
-                }
-
-                // /fs/mp (RO)
-                Rectangle {
-                    width: 58
-                    height: 36
-                    radius: 8
-                    color: (root.currentPath.indexOf("/fs/mp") === 0) ? colors.roBg : colors.panelAlt
-                    border.width: 1
-                    border.color: (root.currentPath.indexOf("/fs/mp") === 0) ? colors.roBorder : colors.border
-                    Text {
-                        anchors.centerIn: parent
-                        text: sfI18n.tr("shortcut_mp")
-                        color: (root.currentPath.indexOf("/fs/mp") === 0) ? colors.roText : colors.text
-                        font.pixelSize: 14
-                        font.bold: true
-                    }
-                    MouseArea { anchors.fill: parent; onClicked: root.navigateTo("/fs/mp") }
-                }
-
-                // /fs/rwdata (RO)
-                Rectangle {
-                    width: 82
-                    height: 36
-                    radius: 8
-                    color: (root.currentPath.indexOf("/fs/rwdata") === 0) ? colors.roBg : colors.panelAlt
-                    border.width: 1
-                    border.color: (root.currentPath.indexOf("/fs/rwdata") === 0) ? colors.roBorder : colors.border
-                    Text {
-                        anchors.centerIn: parent
-                        text: sfI18n.tr("shortcut_rwdata")
-                        color: (root.currentPath.indexOf("/fs/rwdata") === 0) ? colors.roText : colors.text
-                        font.pixelSize: 14
-                        font.bold: true
-                    }
-                    MouseArea { anchors.fill: parent; onClicked: root.navigateTo("/fs/rwdata") }
-                }
-
-                // /fs/tmpfs (RO)
-                Rectangle {
-                    width: 60
-                    height: 36
-                    radius: 8
-                    color: (root.currentPath.indexOf("/fs/tmpfs") === 0) ? colors.roBg : colors.panelAlt
-                    border.width: 1
-                    border.color: (root.currentPath.indexOf("/fs/tmpfs") === 0) ? colors.roBorder : colors.border
-                    Text {
-                        anchors.centerIn: parent
-                        text: "TMP"
-                        color: (root.currentPath.indexOf("/fs/tmpfs") === 0) ? colors.roText : colors.text
-                        font.pixelSize: 14
-                        font.bold: true
-                    }
-                    MouseArea { anchors.fill: parent; onClicked: root.navigateTo("/fs/tmpfs") }
-                }
-            }
-
-            Row {
-                anchors.right: parent.right
-                anchors.rightMargin: 8
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: 8
-
-                // Badge RO / RW
-                Rectangle {
-                    width: badgeRow.implicitWidth + 18
-                    height: 32
-                    radius: 16
-                    color: root.currentWritable ? colors.rwBg : colors.roBg
-                    border.width: 1
-                    border.color: root.currentWritable ? colors.rwBorder : colors.roBorder
-
-                    Row {
-                        id: badgeRow
-                        anchors.centerIn: parent
-                        spacing: 5
-                        Image {
-                            width: 16
-                            height: 16
-                            source: "assets/lock_ro.png"
-                            visible: !root.currentWritable
-                            anchors.verticalCenter: parent.verticalCenter
-                        }
-                        Text {
-                            text: root.currentWritable ? sfI18n.tr("badge_rw") : sfI18n.tr("badge_ro")
-                            color: root.currentWritable ? colors.rwText : colors.roText
-                            font.pixelSize: 12
-                            font.bold: true
-                            anchors.verticalCenter: parent.verticalCenter
-                        }
-                    }
-                }
-
-                // Bouton A propos / Reglages
-                Rectangle {
-                    width: 76
-                    height: 36
-                    radius: 8
-                    color: colors.panelAlt
-                    border.width: 1
-                    border.color: colors.border
-                    Text {
-                        anchors.centerIn: parent
-                        text: sfI18n.tr("shortcut_about")
-                        color: colors.text
-                        font.pixelSize: 14
-                        font.bold: true
-                    }
-                    MouseArea {
-                        anchors.fill: parent
-                        onClicked: dialogs.openAbout()
-                    }
-                }
-            }
+            height: 1
+            color: colors.border
         }
 
-        // --- Ligne 2 : Navigation & Outils (42 px) ---
-        Rectangle {
-            id: navBar
-            anchors.top: shortcutBar.bottom
+        Row {
+            id: topLeftRow
             anchors.left: parent.left
-            anchors.right: parent.right
-            height: 42
-            color: colors.bg
+            anchors.leftMargin: 8
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 6
 
             Rectangle {
-                anchors.bottom: parent.bottom
-                anchors.left: parent.left
-                anchors.right: parent.right
-                height: 1
-                color: colors.border
+                width: 44; height: 34; radius: 7
+                color: colors.panelAlt
+                border.width: 1; border.color: colors.border
+                Text { anchors.centerIn: parent; text: "←"; color: colors.text; font.pixelSize: 18; font.bold: true }
+                MouseArea { anchors.fill: parent; onClicked: root.exitApp() }
             }
 
             Rectangle {
-                id: upBtn
-                anchors.left: parent.left
-                anchors.leftMargin: 8
-                anchors.verticalCenter: parent.verticalCenter
-                width: 72
-                height: 32
-                radius: 7
-                color: root.canGoUp(root.currentPath) ? colors.panelAlt : "transparent"
-                border.width: 1
-                border.color: colors.border
-                opacity: root.canGoUp(root.currentPath) ? 1.0 : 0.4
-
-                Text {
-                    anchors.centerIn: parent
-                    text: "< " + sfI18n.tr("btn_up")
-                    color: colors.text
-                    font.pixelSize: 13
-                    font.bold: true
+                width: 44; height: 34; radius: 7
+                visible: !root.sidebarOpen
+                color: colors.panelAlt
+                border.width: 1; border.color: colors.accent
+                Text { anchors.centerIn: parent; text: "☰"; color: colors.accent; font.pixelSize: 16; font.bold: true }
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: {
+                        root.sidebarOpen = true
+                        root.saveConfig()
+                    }
                 }
+            }
+
+            Rectangle {
+                width: 76; height: 34; radius: 7
+                color: root.canGoUp(root.currentPath) ? colors.panelAlt : "transparent"
+                border.width: 1; border.color: colors.border
+                opacity: root.canGoUp(root.currentPath) ? 1.0 : 0.4
+                Text { anchors.centerIn: parent; text: "< " + sfI18n.tr("btn_up"); color: colors.text; font.pixelSize: 13; font.bold: true }
                 MouseArea {
                     anchors.fill: parent
                     enabled: root.canGoUp(root.currentPath)
                     onClicked: root.navigateTo(root.parentOf(root.currentPath))
                 }
             }
+        }
 
-            Text {
-                id: pathLabel
-                anchors.left: upBtn.right
-                anchors.leftMargin: 10
-                anchors.right: toolRow.left
-                anchors.rightMargin: 10
+        Text {
+            id: pathLabel
+            anchors.left: topLeftRow.right
+            anchors.leftMargin: 10
+            anchors.right: topRightRow.left
+            anchors.rightMargin: 10
+            anchors.verticalCenter: parent.verticalCenter
+            text: root.currentPath
+            color: colors.textMuted
+            font.pixelSize: 13
+            elide: Text.ElideLeft
+        }
+
+        Row {
+            id: topRightRow
+            anchors.right: parent.right
+            anchors.rightMargin: 8
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 6
+
+            Rectangle {
+                width: badgeRow.implicitWidth + 16
+                height: 30
+                radius: 15
                 anchors.verticalCenter: parent.verticalCenter
-                text: root.currentPath
-                color: colors.textMuted
-                font.pixelSize: 13
-                elide: Text.ElideLeft
+                color: root.currentWritable ? colors.rwBg : colors.roBg
+                border.width: 1
+                border.color: root.currentWritable ? colors.rwBorder : colors.roBorder
+
+                Row {
+                    id: badgeRow
+                    anchors.centerIn: parent
+                    spacing: 4
+                    Image {
+                        width: 14; height: 14
+                        source: "assets/lock_ro.png"
+                        visible: !root.currentWritable
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                    Text {
+                        text: root.currentWritable ? sfI18n.tr("badge_rw") : sfI18n.tr("badge_ro")
+                        color: root.currentWritable ? colors.rwText : colors.roText
+                        font.pixelSize: 11
+                        font.bold: true
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                }
             }
 
-            Row {
-                id: toolRow
+            Rectangle {
+                width: 64; height: 34; radius: 7
+                color: colors.panelAlt
+                border.width: 1; border.color: colors.border
+                Text { anchors.centerIn: parent; text: root.sortLabel(); color: colors.text; font.pixelSize: 13; font.bold: true }
+                MouseArea { anchors.fill: parent; onClicked: root.cycleSortMode() }
+            }
+
+            Rectangle {
+                width: 58; height: 34; radius: 7
+                color: colors.panelAlt
+                border.width: 1; border.color: colors.border
+                Text { anchors.centerIn: parent; text: sfI18n.tr("btn_refresh"); color: colors.text; font.pixelSize: 13; font.bold: true }
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: {
+                        root.refreshList()
+                        root.sendCommand("SCAN", "", "", false)
+                    }
+                }
+            }
+
+            Rectangle {
+                width: 90; height: 34; radius: 7
+                color: root.currentWritable ? colors.accent : colors.panelAlt
+                border.width: 1; border.color: root.currentWritable ? colors.accent : colors.border
+                opacity: root.currentWritable ? 1.0 : 0.38
+                Text {
+                    anchors.centerIn: parent
+                    text: sfI18n.tr("btn_new_folder")
+                    color: root.currentWritable ? colors.accentText : colors.textMuted
+                    font.pixelSize: 13
+                    font.bold: true
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    enabled: root.currentWritable
+                    onClicked: keyboard.open(sfI18n.tr("dlg_mkdir_title"), "", "mkdir", root.currentPath)
+                }
+            }
+        }
+    }
+
+    // ---- Corps principal (Panneau lateral + Zone fichiers/dossiers) ----
+    Item {
+        id: bodyArea
+        anchors.top: topBar.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+
+        // --- Panneau lateral (Gauche ou Droite, repliable) ---
+        Rectangle {
+            id: sidebar
+            visible: root.sidebarOpen
+            width: root.sidebarOpen ? 204 : 0
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            x: root.sidebarPos === "right" ? (parent.width - width) : 0
+            color: colors.panel
+
+            Rectangle {
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                width: 1
+                x: root.sidebarPos === "right" ? 0 : (parent.width - 1)
+                color: colors.border
+            }
+
+            // Header panneau (36 px -> raccourcis commencent sous y=84, accessibles meme durant les 5s initiales)
+            Item {
+                id: sideHeader
+                anchors.top: parent.top
+                anchors.left: parent.left
                 anchors.right: parent.right
-                anchors.rightMargin: 8
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: 6
+                height: 36
+
+                Text {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 12
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: sfI18n.tr("sidebar_title")
+                    color: colors.textMuted
+                    font.pixelSize: 12
+                    font.bold: true
+                }
 
                 Rectangle {
-                    width: 68
-                    height: 32
-                    radius: 7
+                    anchors.right: parent.right
+                    anchors.rightMargin: 8
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 34; height: 24; radius: 6
                     color: colors.panelAlt
-                    border.width: 1
-                    border.color: colors.border
+                    border.width: 1; border.color: colors.border
                     Text {
                         anchors.centerIn: parent
-                        text: root.sortMode === "name" ? sfI18n.tr("btn_sort_name") : sfI18n.tr("btn_sort_size")
+                        text: root.sidebarPos === "right" ? ">>" : "<<"
                         color: colors.text
-                        font.pixelSize: 13
+                        font.pixelSize: 11
                         font.bold: true
                     }
                     MouseArea {
                         anchors.fill: parent
                         onClicked: {
-                            root.sortMode = (root.sortMode === "name") ? "size" : "name"
+                            root.sidebarOpen = false
                             root.saveConfig()
                         }
                     }
                 }
-
-                Rectangle {
-                    width: 62
-                    height: 32
-                    radius: 7
-                    color: colors.panelAlt
-                    border.width: 1
-                    border.color: colors.border
-                    Text {
-                        anchors.centerIn: parent
-                        text: sfI18n.tr("btn_refresh")
-                        color: colors.text
-                        font.pixelSize: 13
-                        font.bold: true
-                    }
-                    MouseArea {
-                        anchors.fill: parent
-                        onClicked: {
-                            root.refreshList()
-                            root.sendCommand("SCAN", "", "", false)
-                        }
-                    }
-                }
-
-                Rectangle {
-                    width: 96
-                    height: 32
-                    radius: 7
-                    color: root.currentWritable ? colors.accent : colors.panelAlt
-                    border.width: 1
-                    border.color: root.currentWritable ? colors.accent : colors.border
-                    opacity: root.currentWritable ? 1.0 : 0.38
-                    Text {
-                        anchors.centerIn: parent
-                        text: sfI18n.tr("btn_new_folder")
-                        color: root.currentWritable ? colors.accentText : colors.textMuted
-                        font.pixelSize: 13
-                        font.bold: true
-                    }
-                    MouseArea {
-                        anchors.fill: parent
-                        enabled: root.currentWritable
-                        onClicked: keyboard.open(sfI18n.tr("dlg_mkdir_title"), "", "mkdir", root.currentPath)
-                    }
-                }
-            }
-        }
-
-        // --- Liste principale des fichiers/dossiers ---
-        ListView {
-            id: fileList
-            anchors.top: navBar.bottom
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.bottom: bottomActionBar.visible ? bottomActionBar.top : parent.bottom
-            clip: true
-            model: folderModel
-            boundsBehavior: Flickable.StopAtBounds
-
-            delegate: Rectangle {
-                id: rowItem
-                width: fileList.width
-                height: 52
-                property bool isSelectedRow: root.hasSelection && root.selPath === (root.currentPath + "/" + model.fileName)
-                color: isSelectedRow ? colors.rowSel : (index % 2 === 0 ? colors.rowA : colors.rowB)
 
                 Rectangle {
                     anchors.bottom: parent.bottom
@@ -847,111 +810,537 @@ Rectangle {
                     anchors.right: parent.right
                     height: 1
                     color: colors.border
-                    opacity: 0.45
                 }
+            }
 
-                Image {
-                    id: rowIcon
-                    anchors.left: parent.left
-                    anchors.leftMargin: 12
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 30
-                    height: 30
-                    source: root.iconForItem(model.fileName, model.fileIsDir)
-                }
+            // Liste scrollable des raccourcis + arbre USB dynamique
+            Flickable {
+                id: sideFlick
+                anchors.top: sideHeader.bottom
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: sideFooterBtn.top
+                anchors.bottomMargin: 6
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                contentWidth: width
+                contentHeight: sideCol.implicitHeight + 16
 
                 Column {
-                    anchors.left: rowIcon.right
-                    anchors.leftMargin: 12
-                    anchors.right: rowMenuBtn.left
-                    anchors.rightMargin: 8
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: 2
+                    id: sideCol
+                    width: sideFlick.width - 10
+                    x: 4
+                    y: 6
+                    spacing: 5
 
-                    Text {
-                        width: parent.width
-                        text: model.fileName
-                        color: colors.text
-                        font.pixelSize: 16
-                        font.bold: model.fileIsDir
-                        elide: Text.ElideMiddle
-                    }
+                    Repeater {
+                        model: root.shortcutsList
 
-                    Text {
-                        width: parent.width
-                        text: model.fileIsDir ? sfI18n.tr("label_folder") : root.formatSize(model.fileSize)
-                        color: colors.textMuted
-                        font.pixelSize: 12
-                    }
-                }
+                        Column {
+                            width: sideCol.width
+                            spacing: 4
+                            property var sc: modelData
+                            property bool isUsbSection: String(sc.mode || "").toUpperCase() === "USB"
+                            property bool isRo: root.isShortcutReadOnly(sc)
+                            property bool isActive: !isUsbSection && root.cleanPath(root.currentPath) === root.cleanPath(sc.path)
+                            property var mountedUsbs: isUsbSection ? root.getMountedUsbs() : []
 
-                MouseArea {
-                    anchors.top: parent.top
-                    anchors.bottom: parent.bottom
-                    anchors.left: parent.left
-                    anchors.right: rowMenuBtn.left
-                    onClicked: {
-                        if (model.fileIsDir) {
-                            root.navigateTo(root.currentPath + "/" + model.fileName)
-                        } else {
-                            root.openFile(model.fileName, model.fileSize)
-                        }
-                    }
-                }
+                            Rectangle {
+                                width: parent.width - 6
+                                x: 3
+                                height: 38
+                                radius: 7
+                                color: isActive ? colors.accent : (isUsbSection && mountedUsbs.length === 0 ? colors.bg : colors.panelAlt)
+                                border.width: 1
+                                border.color: isActive ? colors.accent : (isUsbSection && mountedUsbs.length > 0 ? colors.rwBorder : colors.border)
+                                opacity: (isUsbSection && mountedUsbs.length === 0) ? 0.65 : 1.0
 
-                Rectangle {
-                    id: rowMenuBtn
-                    anchors.right: parent.right
-                    anchors.rightMargin: 8
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 56
-                    height: 40
-                    radius: 8
-                    color: rowItem.isSelectedRow ? colors.accent : colors.panelAlt
-                    border.width: 1
-                    border.color: rowItem.isSelectedRow ? colors.accent : colors.border
+                                Image {
+                                    id: scIcon
+                                    anchors.left: parent.left
+                                    anchors.leftMargin: 8
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 18; height: 18
+                                    source: isUsbSection ? "assets/usb.png" : "assets/folder.png"
+                                }
 
-                    Text {
-                        anchors.centerIn: parent
-                        text: rowItem.isSelectedRow ? "OK" : "•••"
-                        color: rowItem.isSelectedRow ? colors.accentText : colors.text
-                        font.pixelSize: 14
-                        font.bold: true
-                    }
+                                Text {
+                                    anchors.left: scIcon.right
+                                    anchors.leftMargin: 8
+                                    anchors.right: scRightMark.left
+                                    anchors.rightMargin: 4
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: root.shortcutLabel(sc)
+                                    color: isActive ? colors.accentText : colors.text
+                                    font.pixelSize: 13
+                                    font.bold: true
+                                    elide: Text.ElideRight
+                                }
 
-                    MouseArea {
-                        anchors.fill: parent
-                        onClicked: {
-                            var fullP = root.currentPath + "/" + model.fileName
-                            if (rowItem.isSelectedRow) {
-                                root.clearSelection()
-                            } else {
-                                root.hasSelection = true
-                                root.selPath = fullP
-                                root.selName = model.fileName
-                                root.selIsDir = model.fileIsDir
-                                root.selSize = model.fileSize
+                                Item {
+                                    id: scRightMark
+                                    anchors.right: parent.right
+                                    anchors.rightMargin: 8
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 16; height: 16
+
+                                    Rectangle {
+                                        anchors.centerIn: parent
+                                        width: 9; height: 9; radius: 5
+                                        visible: isUsbSection
+                                        color: mountedUsbs.length > 0 ? "#2ecc71" : "#e74c3c"
+                                    }
+
+                                    Image {
+                                        anchors.centerIn: parent
+                                        width: 15; height: 15
+                                        source: "assets/lock_ro.png"
+                                        visible: !isUsbSection && isRo
+                                    }
+                                }
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    onClicked: {
+                                        if (isUsbSection) {
+                                            if (mountedUsbs.length === 0) {
+                                                root.showToast(sfI18n.tr("label_no_usb"), true)
+                                                root.sendCommand("SCAN", "", "", false)
+                                            } else {
+                                                root.navigateTo(mountedUsbs[0].path, false)
+                                            }
+                                        } else {
+                                            root.navigateTo(sc.path, String(sc.mode || "").toUpperCase() === "RO")
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Sous-entrees USB branchees uniquement
+                            Repeater {
+                                model: isUsbSection ? mountedUsbs : []
+
+                                Rectangle {
+                                    width: sideCol.width - 20
+                                    x: 17
+                                    height: 32
+                                    radius: 6
+                                    property bool portActive: root.currentPath === modelData.path || root.currentPath.indexOf(modelData.path + "/") === 0
+                                    color: portActive ? colors.rwBg : colors.rowA
+                                    border.width: 1
+                                    border.color: portActive ? colors.rwBorder : (modelData.rw ? colors.border : colors.roBorder)
+
+                                    Text {
+                                        anchors.left: parent.left
+                                        anchors.leftMargin: 8
+                                        anchors.right: parent.right
+                                        anchors.rightMargin: 6
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: "USB " + modelData.port.replace("usb", "") + " · " + root.formatKbShort(modelData.availKb)
+                                        color: modelData.rw ? colors.rwText : colors.roText
+                                        font.pixelSize: 12
+                                        font.bold: true
+                                        elide: Text.ElideRight
+                                    }
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        onClicked: root.navigateTo(modelData.path, !modelData.rw)
+                                    }
+                                }
+                            }
+
+                            // Label discret quand 0 cle USB
+                            Text {
+                                visible: isUsbSection && mountedUsbs.length === 0
+                                x: 20
+                                text: sfI18n.tr("label_usb_none")
+                                color: colors.textMuted
+                                font.pixelSize: 11
                             }
                         }
                     }
                 }
             }
+
+            SyncFilesScrollBar {
+                target: sideFlick
+                barColor: colors.accent
+            }
+
+            Rectangle {
+                id: sideFooterBtn
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                anchors.margins: 8
+                height: 38
+                radius: 8
+                color: colors.panelAlt
+                border.width: 1
+                border.color: colors.border
+
+                Text {
+                    anchors.centerIn: parent
+                    text: sfI18n.tr("sidebar_settings")
+                    color: colors.text
+                    font.pixelSize: 13
+                    font.bold: true
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: dialogs.openAbout()
+                }
+            }
         }
 
-        // Etat vide
-        Text {
-            anchors.centerIn: fileList
-            text: sfI18n.tr("label_empty")
-            color: colors.textMuted
-            font.pixelSize: 16
-            visible: folderModel.count === 0
+        // --- Zone Principale (Grille Dossiers compacte + Liste Fichiers Taille/Date) ---
+        Item {
+            id: mainPane
+            anchors.top: parent.top
+            anchors.bottom: bottomActionBar.visible ? bottomActionBar.top : parent.bottom
+            x: (root.sidebarOpen && root.sidebarPos === "left") ? sidebar.width : 0
+            width: parent.width - (root.sidebarOpen ? sidebar.width : 0)
+
+            property bool hasDirs: dirsModel.count > 0
+            property bool hasFiles: filesModel.count > 0
+            property bool showDirsSection: hasDirs && !(hasFiles && root.viewFocus === "files")
+            property bool showFilesSection: hasFiles && !(hasDirs && root.viewFocus === "folders")
+
+            // En-tete Dossiers
+            Rectangle {
+                id: dirsHeader
+                visible: mainPane.showDirsSection
+                anchors.top: parent.top
+                anchors.left: parent.left
+                anchors.right: parent.right
+                height: visible ? 28 : 0
+                color: colors.panelAlt
+
+                Text {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 12
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: sfI18n.trf("section_folders", dirsModel.count)
+                    color: colors.textMuted
+                    font.pixelSize: 12
+                    font.bold: true
+                }
+
+                Rectangle {
+                    visible: mainPane.hasFiles
+                    anchors.right: parent.right
+                    anchors.rightMargin: 8
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 82; height: 22; radius: 5
+                    color: colors.panel
+                    border.width: 1; border.color: colors.border
+                    Text {
+                        anchors.centerIn: parent
+                        text: root.viewFocus === "folders" ? sfI18n.tr("btn_restore") : sfI18n.tr("btn_expand")
+                        color: colors.accent
+                        font.pixelSize: 11
+                        font.bold: true
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: root.viewFocus = (root.viewFocus === "folders") ? "split" : "folders"
+                    }
+                }
+
+                Rectangle {
+                    anchors.bottom: parent.bottom
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    height: 1
+                    color: colors.border
+                }
+            }
+
+            // Grille Dossiers compacte (2 rangees max en split, 100 % si expand ou 0 fichier)
+            Item {
+                id: dirsArea
+                visible: mainPane.showDirsSection
+                anchors.top: dirsHeader.bottom
+                anchors.left: parent.left
+                anchors.right: parent.right
+                height: {
+                    if (!mainPane.showDirsSection) return 0
+                    if (!mainPane.showFilesSection || root.viewFocus === "folders") {
+                        return mainPane.height - dirsHeader.height
+                    }
+                    return dirsModel.count <= dirsGrid.cols ? 62 : 118
+                }
+
+                GridView {
+                    id: dirsGrid
+                    anchors.fill: parent
+                    anchors.leftMargin: 6
+                    anchors.rightMargin: 10
+                    anchors.topMargin: 5
+                    anchors.bottomMargin: 5
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    model: dirsModel
+
+                    property int cols: Math.max(2, Math.floor(width / 188))
+                    cellWidth: Math.floor(width / cols)
+                    cellHeight: 54
+
+                    delegate: Item {
+                        width: dirsGrid.cellWidth
+                        height: dirsGrid.cellHeight
+
+                        Rectangle {
+                            id: dirTile
+                            anchors.fill: parent
+                            anchors.margins: 3
+                            radius: 8
+                            property bool isSel: root.hasSelection && root.selPath === (root.currentPath + "/" + model.fileName)
+                            color: isSel ? colors.rowSel : colors.panel
+                            border.width: 1
+                            border.color: isSel ? colors.accent : colors.border
+
+                            Image {
+                                id: dirIcon
+                                anchors.left: parent.left
+                                anchors.leftMargin: 8
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 22; height: 22
+                                source: "assets/folder.png"
+                            }
+
+                            Text {
+                                anchors.left: dirIcon.right
+                                anchors.leftMargin: 6
+                                anchors.right: dirMenuBtn.left
+                                anchors.rightMargin: 4
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: model.fileName
+                                color: colors.text
+                                font.pixelSize: 13
+                                font.bold: true
+                                elide: Text.ElideMiddle
+                            }
+
+                            MouseArea {
+                                anchors.top: parent.top
+                                anchors.bottom: parent.bottom
+                                anchors.left: parent.left
+                                anchors.right: dirMenuBtn.left
+                                onClicked: root.navigateTo(root.currentPath + "/" + model.fileName)
+                                onPressAndHold: root.selectItem(model.fileName, true, 0)
+                            }
+
+                            Rectangle {
+                                id: dirMenuBtn
+                                anchors.right: parent.right
+                                anchors.rightMargin: 5
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 32; height: 32; radius: 6
+                                color: dirTile.isSel ? colors.accent : colors.panelAlt
+                                border.width: 1; border.color: dirTile.isSel ? colors.accent : colors.border
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: dirTile.isSel ? "OK" : "•••"
+                                    color: dirTile.isSel ? colors.accentText : colors.text
+                                    font.pixelSize: dirTile.isSel ? 10 : 12
+                                    font.bold: true
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    onClicked: root.selectItem(model.fileName, true, 0)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                SyncFilesScrollBar {
+                    target: dirsGrid
+                    barColor: colors.accent
+                }
+
+                Rectangle {
+                    visible: mainPane.showFilesSection
+                    anchors.bottom: parent.bottom
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    height: 1
+                    color: colors.border
+                }
+            }
+
+            // En-tete Fichiers
+            Rectangle {
+                id: filesHeader
+                visible: mainPane.showFilesSection
+                anchors.top: mainPane.showDirsSection ? dirsArea.bottom : parent.top
+                anchors.left: parent.left
+                anchors.right: parent.right
+                height: visible ? 28 : 0
+                color: colors.panelAlt
+
+                Text {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 12
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: sfI18n.trf("section_files", filesModel.count)
+                    color: colors.textMuted
+                    font.pixelSize: 12
+                    font.bold: true
+                }
+
+                Rectangle {
+                    visible: mainPane.hasDirs
+                    anchors.right: parent.right
+                    anchors.rightMargin: 8
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 82; height: 22; radius: 5
+                    color: colors.panel
+                    border.width: 1; border.color: colors.border
+                    Text {
+                        anchors.centerIn: parent
+                        text: root.viewFocus === "files" ? sfI18n.tr("btn_restore") : sfI18n.tr("btn_expand")
+                        color: colors.accent
+                        font.pixelSize: 11
+                        font.bold: true
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: root.viewFocus = (root.viewFocus === "files") ? "split" : "files"
+                    }
+                }
+
+                Rectangle {
+                    anchors.bottom: parent.bottom
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    height: 1
+                    color: colors.border
+                }
+            }
+
+            // Liste detaillee des Fichiers (Taille + Date + [•••])
+            Item {
+                visible: mainPane.showFilesSection
+                anchors.top: filesHeader.bottom
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+
+                ListView {
+                    id: filesList
+                    anchors.fill: parent
+                    anchors.rightMargin: 8
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    model: filesModel
+
+                    delegate: Rectangle {
+                        id: fileRow
+                        width: filesList.width
+                        height: 54
+                        property bool isSel: root.hasSelection && root.selPath === (root.currentPath + "/" + model.fileName)
+                        color: isSel ? colors.rowSel : (index % 2 === 0 ? colors.rowA : colors.rowB)
+
+                        Rectangle {
+                            anchors.bottom: parent.bottom
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            height: 1
+                            color: colors.border
+                            opacity: 0.45
+                        }
+
+                        Image {
+                            id: fIcon
+                            anchors.left: parent.left
+                            anchors.leftMargin: 10
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 28; height: 28
+                            source: root.iconForFile(model.fileName)
+                        }
+
+                        Column {
+                            anchors.left: fIcon.right
+                            anchors.leftMargin: 10
+                            anchors.right: fMenuBtn.left
+                            anchors.rightMargin: 8
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 2
+
+                            Text {
+                                width: parent.width
+                                text: model.fileName
+                                color: colors.text
+                                font.pixelSize: 15
+                                elide: Text.ElideMiddle
+                            }
+
+                            Text {
+                                width: parent.width
+                                property string dStr: root.formatDate(model.fileModified)
+                                text: root.formatSize(model.fileSize) + (dStr !== "" ? "  •  " + dStr : "")
+                                color: colors.textMuted
+                                font.pixelSize: 12
+                                elide: Text.ElideRight
+                            }
+                        }
+
+                        MouseArea {
+                            anchors.top: parent.top
+                            anchors.bottom: parent.bottom
+                            anchors.left: parent.left
+                            anchors.right: fMenuBtn.left
+                            onClicked: root.openFile(model.fileName, model.fileSize)
+                            onPressAndHold: root.selectItem(model.fileName, false, model.fileSize)
+                        }
+
+                        Rectangle {
+                            id: fMenuBtn
+                            anchors.right: parent.right
+                            anchors.rightMargin: 8
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 52; height: 38; radius: 8
+                            color: fileRow.isSel ? colors.accent : colors.panelAlt
+                            border.width: 1; border.color: fileRow.isSel ? colors.accent : colors.border
+                            Text {
+                                anchors.centerIn: parent
+                                text: fileRow.isSel ? "OK" : "•••"
+                                color: fileRow.isSel ? colors.accentText : colors.text
+                                font.pixelSize: 14
+                                font.bold: true
+                            }
+                            MouseArea {
+                                anchors.fill: parent
+                                onClicked: root.selectItem(model.fileName, false, model.fileSize)
+                            }
+                        }
+                    }
+                }
+
+                SyncFilesScrollBar {
+                    target: filesList
+                    barColor: colors.accent
+                }
+            }
+
+            // Etat vide
+            Text {
+                anchors.centerIn: parent
+                text: sfI18n.tr("label_empty")
+                color: colors.textMuted
+                font.pixelSize: 16
+                visible: !mainPane.hasDirs && !mainPane.hasFiles
+            }
         }
 
         // --- Barre d'actions basse contextuelle (52 px) ---
         Rectangle {
             id: bottomActionBar
-            anchors.left: parent.left
-            anchors.right: parent.right
+            anchors.left: (root.sidebarOpen && root.sidebarPos === "left") ? sidebar.right : parent.left
+            anchors.right: (root.sidebarOpen && root.sidebarPos === "right") ? sidebar.left : parent.right
             anchors.bottom: parent.bottom
             height: 52
             color: colors.panel
@@ -968,15 +1357,14 @@ Rectangle {
             Row {
                 id: selActionRow
                 anchors.centerIn: parent
-                spacing: 8
+                spacing: 6
                 visible: root.hasSelection
-
                 property bool canModifySel: root.isWritableItem(root.selPath)
 
                 Rectangle {
-                    width: 112; height: 38; radius: 8
+                    width: 96; height: 38; radius: 8
                     color: colors.panelAlt; border.width: 1; border.color: colors.border
-                    Text { anchors.centerIn: parent; text: sfI18n.tr("btn_copy"); color: colors.text; font.pixelSize: 14; font.bold: true }
+                    Text { anchors.centerIn: parent; text: sfI18n.tr("btn_copy"); color: colors.text; font.pixelSize: 13; font.bold: true }
                     MouseArea {
                         anchors.fill: parent
                         onClicked: {
@@ -990,10 +1378,10 @@ Rectangle {
                 }
 
                 Rectangle {
-                    width: 112; height: 38; radius: 8
+                    width: 102; height: 38; radius: 8
                     color: colors.panelAlt; border.width: 1; border.color: colors.border
                     opacity: selActionRow.canModifySel ? 1.0 : 0.35
-                    Text { anchors.centerIn: parent; text: sfI18n.tr("btn_cut"); color: colors.text; font.pixelSize: 14; font.bold: true }
+                    Text { anchors.centerIn: parent; text: sfI18n.tr("btn_cut"); color: colors.text; font.pixelSize: 13; font.bold: true }
                     MouseArea {
                         anchors.fill: parent
                         enabled: selActionRow.canModifySel
@@ -1008,10 +1396,10 @@ Rectangle {
                 }
 
                 Rectangle {
-                    width: 120; height: 38; radius: 8
+                    width: 108; height: 38; radius: 8
                     color: colors.panelAlt; border.width: 1; border.color: colors.border
                     opacity: selActionRow.canModifySel ? 1.0 : 0.35
-                    Text { anchors.centerIn: parent; text: sfI18n.tr("btn_rename"); color: colors.text; font.pixelSize: 14; font.bold: true }
+                    Text { anchors.centerIn: parent; text: sfI18n.tr("btn_rename"); color: colors.text; font.pixelSize: 13; font.bold: true }
                     MouseArea {
                         anchors.fill: parent
                         enabled: selActionRow.canModifySel
@@ -1020,22 +1408,22 @@ Rectangle {
                 }
 
                 Rectangle {
-                    width: 124; height: 38; radius: 8
+                    width: 112; height: 38; radius: 8
                     color: selActionRow.canModifySel ? colors.danger : colors.panelAlt
                     border.width: 1; border.color: selActionRow.canModifySel ? colors.danger : colors.border
                     opacity: selActionRow.canModifySel ? 1.0 : 0.35
-                    Text { anchors.centerIn: parent; text: sfI18n.tr("btn_delete"); color: selActionRow.canModifySel ? "#ffffff" : colors.textMuted; font.pixelSize: 14; font.bold: true }
+                    Text { anchors.centerIn: parent; text: sfI18n.tr("btn_delete"); color: selActionRow.canModifySel ? "#ffffff" : colors.textMuted; font.pixelSize: 13; font.bold: true }
                     MouseArea {
                         anchors.fill: parent
                         enabled: selActionRow.canModifySel
-                        onClicked: dialogs.openDelete(root.selPath, root.selName, root.selIsDir, root.isOtherModData(root.selPath))
+                        onClicked: dialogs.openDelete(root.selPath, root.selName, root.selIsDir, root.isOtherModOrApp(root.selPath))
                     }
                 }
 
                 Rectangle {
-                    width: 96; height: 38; radius: 8
+                    width: 84; height: 38; radius: 8
                     color: colors.panelAlt; border.width: 1; border.color: colors.border
-                    Text { anchors.centerIn: parent; text: sfI18n.tr("btn_cancel"); color: colors.text; font.pixelSize: 14 }
+                    Text { anchors.centerIn: parent; text: sfI18n.tr("btn_cancel"); color: colors.text; font.pixelSize: 13 }
                     MouseArea { anchors.fill: parent; onClicked: root.clearSelection() }
                 }
             }
@@ -1052,7 +1440,7 @@ Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.clipMode === "cut" ? sfI18n.trf("label_clipboard_cut", root.clipName) : sfI18n.trf("label_clipboard_copy", root.clipName)
                     color: colors.text
-                    font.pixelSize: 14
+                    font.pixelSize: 13
                     font.bold: true
                     elide: Text.ElideMiddle
                 }
@@ -1065,14 +1453,14 @@ Rectangle {
                     spacing: 8
 
                     Rectangle {
-                        width: 136; height: 38; radius: 8
+                        width: 126; height: 38; radius: 8
                         color: root.currentWritable ? colors.rwBorder : colors.panelAlt
                         opacity: root.currentWritable ? 1.0 : 0.4
                         Text {
                             anchors.centerIn: parent
                             text: sfI18n.tr("btn_paste")
                             color: root.currentWritable ? "#0a1912" : colors.textMuted
-                            font.pixelSize: 14
+                            font.pixelSize: 13
                             font.bold: true
                         }
                         MouseArea {
@@ -1086,9 +1474,9 @@ Rectangle {
                     }
 
                     Rectangle {
-                        width: 88; height: 38; radius: 8
+                        width: 80; height: 38; radius: 8
                         color: colors.panelAlt; border.width: 1; border.color: colors.border
-                        Text { anchors.centerIn: parent; text: sfI18n.tr("btn_clear"); color: colors.text; font.pixelSize: 14 }
+                        Text { anchors.centerIn: parent; text: sfI18n.tr("btn_clear"); color: colors.text; font.pixelSize: 13 }
                         MouseArea {
                             anchors.fill: parent
                             onClicked: {
@@ -1101,115 +1489,121 @@ Rectangle {
                 }
             }
         }
+    }
 
-        // --- Overlays : Visionneuse, Clavier, Modales ---
-        SyncFilesViewer {
-            id: viewer
-            anchors.fill: parent
-            visible: false
-            colors: root.colors
-            i18n: sfI18n
-            onRequestSlice: {
-                root.pendingSlicePath = path
-                root.pendingSliceMode = mode
-                root.sendCommand(mode === "head" ? "READ_HEAD" : "READ_TAIL", path, "", false)
+    // ---- Overlays plein ecran (800x480 / 1280x800 / 800x1280) ----
+    SyncFilesViewer {
+        id: viewer
+        anchors.fill: parent
+        visible: false
+        colors: root.colors
+        i18n: sfI18n
+        onRequestSlice: {
+            root.pendingSlicePath = path
+            root.pendingSliceMode = mode
+            root.sendCommand(mode === "head" ? "READ_HEAD" : "READ_TAIL", path, "", false)
+        }
+    }
+
+    SyncFilesKeyboard {
+        id: keyboard
+        anchors.fill: parent
+        visible: false
+        colors: root.colors
+        i18n: sfI18n
+        onAccepted: {
+            if (mode === "mkdir") {
+                root.sendCommand("MKDIR", targetPath, text, false)
+            } else if (mode === "rename") {
+                root.sendCommand("RENAME", targetPath, text, false)
             }
         }
+    }
 
-        SyncFilesKeyboard {
-            id: keyboard
-            anchors.fill: parent
-            visible: false
-            colors: root.colors
-            i18n: sfI18n
-            onAccepted: {
-                if (mode === "mkdir") {
-                    root.sendCommand("MKDIR", targetPath, text, false)
-                } else if (mode === "rename") {
-                    root.sendCommand("RENAME", targetPath, text, false)
-                }
-            }
+    SyncFilesDialogs {
+        id: dialogs
+        anchors.fill: parent
+        visible: false
+        colors: root.colors
+        i18n: sfI18n
+        daemonStatus: root.daemonStatus
+        daemonAlive: root.daemonAlive
+        daemonErr: root.daemonErr
+        themeMode: root.themeMode
+        sidebarPos: root.sidebarPos
+        modVersion: root.modVersion
+        onConfirmDelete: root.sendCommand("DELETE", path, "", false)
+        onSelectUsb: root.navigateTo(path, false)
+        onChangeLang: {
+            sfI18n.applyMode(mode)
+            root.saveConfig()
         }
-
-        SyncFilesDialogs {
-            id: dialogs
-            anchors.fill: parent
-            visible: false
-            colors: root.colors
-            i18n: sfI18n
-            daemonStatus: root.daemonStatus
-            daemonAlive: root.daemonAlive
-            daemonErr: root.daemonErr
-            themeMode: root.themeMode
-            modVersion: root.modVersion
-            onConfirmDelete: root.sendCommand("DELETE", path, "", false)
-            onSelectUsb: root.navigateTo(path)
-            onChangeLang: {
-                sfI18n.applyMode(mode)
-                root.saveConfig()
-            }
-            onChangeTheme: {
-                root.themeMode = mode
-                root.saveConfig()
-            }
-            onRequestScan: root.sendCommand("SCAN", "", "", false)
+        onChangeTheme: {
+            root.themeMode = mode
+            root.saveConfig()
         }
+        onChangeSidebarPos: {
+            root.sidebarPos = pos
+            root.saveConfig()
+        }
+        onRequestScan: root.sendCommand("SCAN", "", "", false)
+    }
 
-        // --- Overlay Busy ---
+    // ---- Overlay Busy ----
+    Rectangle {
+        anchors.fill: parent
+        color: colors.overlay
+        visible: root.busy
+        MouseArea { anchors.fill: parent }
         Rectangle {
-            anchors.fill: parent
-            color: colors.overlay
-            visible: root.busy
-            MouseArea { anchors.fill: parent }
-            Rectangle {
-                anchors.centerIn: parent
-                width: 440
-                height: 100
-                radius: 14
-                color: colors.panel
-                border.width: 2
-                border.color: colors.accent
-                Text {
-                    anchors.centerIn: parent
-                    width: parent.width - 32
-                    horizontalAlignment: Text.AlignHCenter
-                    elide: Text.ElideMiddle
-                    text: root.busyText !== "" ? root.busyText : sfI18n.tr("label_busy")
-                    color: colors.text
-                    font.pixelSize: 16
-                    font.bold: true
-                }
-            }
-        }
-
-        // --- Toast notification ---
-        Rectangle {
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: bottomActionBar.visible ? 60 : 12
-            width: Math.min(parent.width - 40, toastLabel.implicitWidth + 32)
-            height: 40
-            radius: 20
+            anchors.centerIn: parent
+            width: Math.min(parent.width - 40, 440)
+            height: 100
+            radius: 14
             color: colors.panel
             border.width: 2
-            border.color: root.toastColor
-            visible: root.toastVisible
-
+            border.color: colors.accent
             Text {
-                id: toastLabel
                 anchors.centerIn: parent
-                text: root.toastText
+                width: parent.width - 32
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideMiddle
+                text: root.busyText !== "" ? root.busyText : sfI18n.tr("label_busy")
                 color: colors.text
-                font.pixelSize: 14
+                font.pixelSize: 16
                 font.bold: true
-                elide: Text.ElideRight
-                width: Math.min(720, implicitWidth)
             }
+        }
+    }
+
+    // ---- Toast notification ----
+    Rectangle {
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: bottomActionBar.visible ? 62 : 14
+        width: Math.min(parent.width - 40, toastLabel.implicitWidth + 32)
+        height: 40
+        radius: 20
+        color: colors.panel
+        border.width: 2
+        border.color: root.toastColor
+        visible: root.toastVisible
+
+        Text {
+            id: toastLabel
+            anchors.centerIn: parent
+            text: root.toastText
+            color: colors.text
+            font.pixelSize: 14
+            font.bold: true
+            elide: Text.ElideRight
+            width: Math.min(root.width - 80, implicitWidth)
         }
     }
 
     Component.onCompleted: {
         loadConfig()
+        loadShortcuts()
         pollStatus()
         currentWritable = isWritableDir(currentPath)
         if (daemonAlive) sendCommand("SCAN", "", "", true)

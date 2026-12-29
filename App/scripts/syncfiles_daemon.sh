@@ -1,14 +1,14 @@
 #!/bin/sh
 ################################################################################
-# SyncFiles Daemon (QNX 6.x / Ford SYNC 3.4)
+# SyncFiles Helper Daemon v2.0 (QNX 6.x / Ford SYNC 3.4)
 # Author : GaRy delaMer
-# Role   : Secure file ops, auto USB detect, df-k probe, large log slicing
+# Path   : /fs/mp/scripts/fmods/syncfiles_daemon.sh (via fmodslauncher.sh)
 # Rules  : RAM IPC (/fs/tmpfs/syncfiles); strict RO/RW whitelist; 0 idle writes
 ################################################################################
 
 PATH=/proc/boot:/bin:/usr/bin:/sbin:/usr/sbin:/fs/mp/bin:/fs/mp/usr/bin:/fs/rwdata/dev:$PATH
 
-DATA_DIR="/fs/images/fmods_mods_data/syncfiles"
+DATA_DIR="/fs/images/fmods_apps_data/SyncFiles"
 IPC_DIR="/fs/tmpfs/syncfiles"
 CMD_FILE="${IPC_DIR}/cmd.txt"
 CMD_WORK="${IPC_DIR}/cmd.work"
@@ -19,9 +19,11 @@ SLICE_TMP="${IPC_DIR}/slice.txt.tmp"
 PID_FILE="${IPC_DIR}/daemon.pid"
 LOG_FILE="${IPC_DIR}/daemon.log"
 
-IMAGES_MIN_FREE_KB=20480
+# Reserve de securite sur /fs/images (150 Mo en Ko, aligne SyncShot / mises a jour SYNC 3)
+IMAGES_MIN_FREE_KB=153600
 SLICE_MAX_KB=128
 SLICE_LINES=300
+USB_PORTS="0 1 2 3 4 5 6 7"
 
 # Evite une double instance
 if [ -f "${PID_FILE}" ]; then
@@ -59,7 +61,7 @@ log_ram() {
     fi
 }
 
-log_ram "Starting syncfiles_daemon.sh pid=$$"
+log_ram "Starting syncfiles_daemon.sh v2.0 pid=$$"
 
 # ------------------------------------------------------------------------------
 # Utilitaires JSON / Chemins / Validation (pur sh QNX)
@@ -129,7 +131,7 @@ is_valid_name() {
 }
 
 # ------------------------------------------------------------------------------
-# Whitelist stricte Anti-Brick
+# Whitelist stricte Anti-Brick (excluant toujours /fs/usb8 virtual_usb.img)
 # ------------------------------------------------------------------------------
 
 is_readable_path() {
@@ -138,6 +140,10 @@ is_readable_path() {
         /fs/usb1|/fs/usb1/*|\
         /fs/usb2|/fs/usb2/*|\
         /fs/usb3|/fs/usb3/*|\
+        /fs/usb4|/fs/usb4/*|\
+        /fs/usb5|/fs/usb5/*|\
+        /fs/usb6|/fs/usb6/*|\
+        /fs/usb7|/fs/usb7/*|\
         /fs/images|/fs/images/*|\
         /fs/mp|/fs/mp/*|\
         /fs/rwdata|/fs/rwdata/*|\
@@ -154,7 +160,12 @@ is_writable_parent() {
         /fs/usb1|/fs/usb1/*|\
         /fs/usb2|/fs/usb2/*|\
         /fs/usb3|/fs/usb3/*|\
-        /fs/images/fmods_mods_data|/fs/images/fmods_mods_data/*)
+        /fs/usb4|/fs/usb4/*|\
+        /fs/usb5|/fs/usb5/*|\
+        /fs/usb6|/fs/usb6/*|\
+        /fs/usb7|/fs/usb7/*|\
+        /fs/images/fmods_mods_data|/fs/images/fmods_mods_data/*|\
+        /fs/images/fmods_apps_data|/fs/images/fmods_apps_data/*)
             return 0 ;;
         *)
             return 1 ;;
@@ -163,10 +174,12 @@ is_writable_parent() {
 
 is_writable_item() {
     case "$1" in
-        /fs/images/fmods_mods_data/syncfiles|/fs/images/fmods_mods_data/syncfiles/*)
+        /fs/images/fmods_apps_data/SyncFiles|/fs/images/fmods_apps_data/SyncFiles/*)
             return 1 ;;
         /fs/usb0/*|/fs/usb1/*|/fs/usb2/*|/fs/usb3/*|\
-        /fs/images/fmods_mods_data/*)
+        /fs/usb4/*|/fs/usb5/*|/fs/usb6/*|/fs/usb7/*|\
+        /fs/images/fmods_mods_data/*|\
+        /fs/images/fmods_apps_data/*)
             return 0 ;;
         *)
             return 1 ;;
@@ -175,11 +188,13 @@ is_writable_item() {
 
 is_protected_self() {
     case "$1" in
-        /fs/images/fmods_mods_data/syncfiles|\
-        /fs/images/fmods_mods_data/syncfiles/langs|\
-        /fs/images/fmods_mods_data/syncfiles/langs/*|\
-        /fs/images/fmods_mods_data/syncfiles/docs|\
-        /fs/images/fmods_mods_data/syncfiles/docs/*)
+        /fs/images/fmods_apps_data/SyncFiles|\
+        /fs/images/fmods_apps_data/SyncFiles/langs|\
+        /fs/images/fmods_apps_data/SyncFiles/langs/*|\
+        /fs/images/fmods_apps_data/SyncFiles/docs|\
+        /fs/images/fmods_apps_data/SyncFiles/docs/*|\
+        /fs/images/fmods_apps_data/SyncFiles/shortcuts.json|\
+        /fs/images/fmods_apps_data/SyncFiles/config.json)
             return 0 ;;
         *)
             return 1 ;;
@@ -187,7 +202,7 @@ is_protected_self() {
 }
 
 # ------------------------------------------------------------------------------
-# Parsing df -k QNX (identique SyncShot) + Probe USB
+# Parsing df -k QNX eprouve + Probe USB 0..7 (usb8 exclu)
 # ------------------------------------------------------------------------------
 
 get_avail_kb() {
@@ -224,8 +239,9 @@ get_avail_kb() {
 
 get_usb_signature() {
     SIG=""
-    for u in /fs/usb0 /fs/usb1 /fs/usb2 /fs/usb3; do
-        [ -d "${u}" ] && SIG="${SIG}${u};"
+    for u in ${USB_PORTS}; do
+        up="/fs/usb${u}"
+        [ -d "${up}" ] && SIG="${SIG}${up};"
     done
     echo "${SIG}"
 }
@@ -260,18 +276,22 @@ probe_usb_port() {
 }
 
 scan_storage_json() {
-    u0=$(probe_usb_port 0)
-    u1=$(probe_usb_port 1)
-    u2=$(probe_usb_port 2)
-    u3=$(probe_usb_port 3)
+    usbs_json=""
+    for u in ${USB_PORTS}; do
+        item=$(probe_usb_port "${u}")
+        if [ -z "${usbs_json}" ]; then
+            usbs_json="${item}"
+        else
+            usbs_json="${usbs_json},${item}"
+        fi
+    done
 
     img_avl=$(get_avail_kb "/fs/images")
     case "${img_avl}" in
         ''|*[!0-9]*) img_avl=0 ;;
     esac
 
-    printf '{"usbs":[%s,%s,%s,%s],"imagesTotalKb":0,"imagesAvailKb":%s}' \
-        "${u0}" "${u1}" "${u2}" "${u3}" "${img_avl}"
+    printf '{"usbs":[%s],"imagesTotalKb":0,"imagesAvailKb":%s}' "${usbs_json}" "${img_avl}"
 }
 
 LAST_USB_SIG=$(get_usb_signature)
@@ -295,7 +315,6 @@ write_status() {
     esc_code=$(json_escape "${code}")
     esc_msg=$(json_escape "${msg}")
 
-    # "ts":"%s" entre guillemets pour eviter l'erreur JSON sur les zeros en debut de nombre (ex: 013910)
     printf '{"pid":%s,"seq":%s,"ts":"%s","reqId":"%s","state":"%s","action":"%s","code":"%s","message":"%s","storage":%s}\n' \
         "$$" "${ST_SEQ}" "${ts}" "${esc_req}" "${esc_st}" "${esc_act}" "${esc_code}" "${esc_msg}" "${STORAGE_JSON}" \
         > "${STATUS_TMP}" 2>/dev/null
@@ -540,7 +559,7 @@ process_command() {
 # Boucle Principale
 # ------------------------------------------------------------------------------
 
-write_status "boot" "idle" "INIT" "OK" "SyncFiles daemon ready."
+write_status "boot" "idle" "INIT" "OK" "SyncFiles daemon v2.0 ready."
 log_ram "Ready, entering main loop"
 
 while true; do

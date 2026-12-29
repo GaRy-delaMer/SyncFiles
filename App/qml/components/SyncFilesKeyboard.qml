@@ -71,40 +71,47 @@ Rectangle {
     MouseArea { anchors.fill: parent }
 
     Rectangle {
+        id: kbCard
         anchors.centerIn: parent
-        width: 780
-        height: 392
+        width: Math.min(parent.width - 16, 780)
+        height: Math.min(parent.height - 16, 430)
         radius: 14
         color: colors ? colors.panel : "#111e30"
         border.width: 2
         border.color: colors ? colors.border : "#284463"
 
-        // --- Header ---
+        property int keyH: Math.max(46, Math.floor((height - 140) / 5))
+        property int keyW: Math.max(44, Math.floor((width - 24 - 11 * 5) / 12))
+
         Item {
             id: kbHeader
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.right: parent.right
-            height: 44
+            height: 46
 
             Text {
                 anchors.left: parent.left
                 anchors.leftMargin: 14
+                anchors.right: kbHeaderBtns.left
+                anchors.rightMargin: 8
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.titleText
                 color: colors ? colors.text : "#ffffff"
                 font.pixelSize: 16
                 font.bold: true
+                elide: Text.ElideRight
             }
 
             Row {
+                id: kbHeaderBtns
                 anchors.right: parent.right
                 anchors.rightMargin: 10
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 8
 
                 Rectangle {
-                    width: 86; height: 32; radius: 7
+                    width: 86; height: 34; radius: 7
                     color: colors ? colors.panelAlt : "#172840"
                     border.width: 1; border.color: colors ? colors.border : "#284463"
                     Text { anchors.centerIn: parent; text: root.isAzerty ? "AZERTY" : "QWERTY"; color: colors ? colors.text : "#fff"; font.pixelSize: 12; font.bold: true }
@@ -112,7 +119,7 @@ Rectangle {
                 }
 
                 Rectangle {
-                    width: 90; height: 32; radius: 7
+                    width: 90; height: 34; radius: 7
                     color: colors ? colors.panelAlt : "#172840"
                     border.width: 1; border.color: colors ? colors.border : "#284463"
                     Text { anchors.centerIn: parent; text: t("btn_cancel", "Cancel"); color: colors ? colors.text : "#fff"; font.pixelSize: 13; font.bold: true }
@@ -126,7 +133,7 @@ Rectangle {
                 }
 
                 Rectangle {
-                    width: 84; height: 32; radius: 7
+                    width: 84; height: 34; radius: 7
                     color: root.isInvalid ? (colors ? colors.panelAlt : "#172840") : (colors ? colors.accent : "#2e9bff")
                     opacity: root.isInvalid ? 0.45 : 1.0
                     Text { anchors.centerIn: parent; text: t("btn_ok", "OK"); color: root.isInvalid ? (colors ? colors.textMuted : "#8ea6c2") : "#ffffff"; font.pixelSize: 14; font.bold: true }
@@ -142,7 +149,6 @@ Rectangle {
             }
         }
 
-        // --- Champ saisie ---
         Rectangle {
             id: inputBox
             anchors.top: kbHeader.bottom
@@ -150,7 +156,7 @@ Rectangle {
             anchors.right: parent.right
             anchors.leftMargin: 12
             anchors.rightMargin: 12
-            height: 46
+            height: 48
             radius: 8
             color: colors ? colors.bg : "#0a1320"
             border.width: 2
@@ -170,15 +176,14 @@ Rectangle {
             }
         }
 
-        // --- Touches ---
         Column {
             anchors.top: inputBox.bottom
-            anchors.topMargin: 10
+            anchors.topMargin: 12
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.leftMargin: 12
             anchors.rightMargin: 12
-            spacing: 6
+            spacing: 7
 
             Repeater {
                 model: root.isAzerty ? root.rowsAzerty : root.rowsQwerty
@@ -188,8 +193,8 @@ Rectangle {
                     Repeater {
                         model: modelData
                         Rectangle {
-                            width: 58
-                            height: 50
+                            width: kbCard.keyW
+                            height: kbCard.keyH
                             radius: 7
                             color: keyMa.pressed ? (colors ? colors.accent : "#2e9bff") : (colors ? colors.panelAlt : "#172840")
                             border.width: 1
@@ -211,13 +216,12 @@ Rectangle {
                 }
             }
 
-            // Ligne basse
             Row {
                 anchors.horizontalCenter: parent.horizontalCenter
                 spacing: 8
 
                 Rectangle {
-                    width: 104; height: 50; radius: 7
+                    width: 102; height: kbCard.keyH; radius: 7
                     color: root.isUpper ? (colors ? colors.accent : "#2e9bff") : (colors ? colors.panelAlt : "#172840")
                     border.width: 1; border.color: colors ? colors.border : "#284463"
                     Text { anchors.centerIn: parent; text: "SHIFT"; color: root.isUpper ? "#ffffff" : (colors ? colors.text : "#fff"); font.pixelSize: 14; font.bold: true }
@@ -225,7 +229,7 @@ Rectangle {
                 }
 
                 Rectangle {
-                    width: 280; height: 50; radius: 7
+                    width: Math.max(160, kbCard.width - 350); height: kbCard.keyH; radius: 7
                     color: spMa.pressed ? (colors ? colors.accent : "#2e9bff") : (colors ? colors.panelAlt : "#172840")
                     border.width: 1; border.color: colors ? colors.border : "#284463"
                     Text { anchors.centerIn: parent; text: t("kb_space", "SPACE"); color: colors ? colors.text : "#fff"; font.pixelSize: 14; font.bold: true }
@@ -233,7 +237,7 @@ Rectangle {
                 }
 
                 Rectangle {
-                    width: 104; height: 50; radius: 7
+                    width: 102; height: kbCard.keyH; radius: 7
                     color: colors ? colors.panelAlt : "#172840"
                     border.width: 1; border.color: colors ? colors.border : "#284463"
                     Text { anchors.centerIn: parent; text: t("kb_del", "DEL"); color: colors ? colors.text : "#fff"; font.pixelSize: 14; font.bold: true }
@@ -241,7 +245,7 @@ Rectangle {
                 }
 
                 Rectangle {
-                    width: 96; height: 50; radius: 7
+                    width: 96; height: kbCard.keyH; radius: 7
                     color: colors ? colors.dangerBg : "#4a1b1b"
                     border.width: 1; border.color: colors ? colors.danger : "#e74c3c"
                     Text { anchors.centerIn: parent; text: t("kb_clr", "CLR"); color: colors ? colors.text : "#fff"; font.pixelSize: 14; font.bold: true }
