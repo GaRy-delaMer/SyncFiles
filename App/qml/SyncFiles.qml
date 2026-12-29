@@ -1,6 +1,8 @@
 import QtQuick 2.6
 import Qt.labs.folderlistmodel 2.1
 import AL2HMIBridge 1.0 as AL2HMIBridge
+import "components"
+import "views"
 
 Rectangle {
     id: root
@@ -9,7 +11,7 @@ Rectangle {
     color: colors.bg
 
     // ---- Config & Chemins ----
-    property string modVersion: "1.0.1"
+    property string modVersion: "1.1"
     property string dataDir: "/fs/images/fmods_mods_data/syncfiles"
     property string configPath: dataDir + "/config.json"
     property string ipcDir: "/fs/tmpfs/syncfiles"

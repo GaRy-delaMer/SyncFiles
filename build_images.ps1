@@ -4,10 +4,10 @@ Add-Type -AssemblyName System.Drawing
 
 $Base       = $PSScriptRoot
 $ConfigPath = Join-Path $Base "project.json"
-$OutDir     = Join-Path $Base "assets"
+$OutDir     = Join-Path $Base "installeurs\assets"
 
 if (-not (Test-Path $ConfigPath)) { throw "Fichier project.json introuvable : $ConfigPath" }
-if (-not (Test-Path $OutDir))     { New-Item -ItemType Directory -Path $OutDir -Force | Out-Null }
+New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
 
 $Cfg = Get-Content -Path $ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
 
@@ -63,13 +63,6 @@ function Draw-CardIcon([System.Drawing.Graphics]$g, [string]$IconType, [float]$i
             $g.DrawArc($pBlue, ($ix - 7), ($iy - 11), 14, 12, 180, 180)
             $lk = New-RoundedRectPath ($ix - 10) ($iy - 3) 20 14 3
             $g.DrawPath($pBlue, $lk); $lk.Dispose()
-        }
-        "usb" {
-            $usbBody = New-RoundedRectPath ($ix - 18) ($iy - 14) 36 32 6
-            $g.DrawPath($pWhite, $usbBody); $usbBody.Dispose()
-            $usbHead = New-RoundedRectPath ($ix - 11) ($iy - 24) 22 10 2
-            $g.DrawPath($pBlue, $usbHead); $usbHead.Dispose()
-            $g.FillEllipse($bBlue, ($ix - 4), ($iy - 2), 8, 8)
         }
         default {
             $g.DrawEllipse($pWhite, ($ix - 20), ($iy - 20), 40, 40)
@@ -206,6 +199,7 @@ function Draw-InstallImage {
 
     $g.DrawString($boxTitle, $fBoxT, $accentBrush, [System.Drawing.RectangleF]::new(70, 290, 660, 36), $sfCenter)
     $g.DrawString($boxBody,  $fBoxB, $bMuted,      [System.Drawing.RectangleF]::new(76, 336, 648, 56), $sfCenter)
+
     $g.DrawString($footerTxt, $fFooter, $bWhite,   [System.Drawing.RectangleF]::new(40, 428, 720, 28), $sfCenter)
 
     $bmp.Save($OutputPath, [System.Drawing.Imaging.ImageFormat]::Png)
@@ -220,8 +214,6 @@ function Draw-InstallImage {
 }
 
 Draw-InstallImage -OutputPath (Join-Path $OutDir "installation_completed.png")   -Mode "completed"
+Draw-InstallImage -OutputPath (Join-Path $OutDir "installation_updated.png")     -Mode "updated"
 Draw-InstallImage -OutputPath (Join-Path $OutDir "installation_aborted.png")     -Mode "aborted"
 Draw-InstallImage -OutputPath (Join-Path $OutDir "installation_uninstalled.png") -Mode "uninstalled"
-if ($Cfg.images.updated) {
-    Draw-InstallImage -OutputPath (Join-Path $OutDir "installation_updated.png") -Mode "updated"
-}

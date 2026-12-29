@@ -1,8 +1,14 @@
-# Dossiers de compilation & test USB local
+# Dossiers de compilation & staging
 dist/*
 !dist/ScreenShots.png
+!dist/screenshots/
+!dist/screenshots/*.png
 staging/
 SyncMyMod/
+
+# Captures brutes BMP lourdes (on ne garde que les PNG generes)
+screenshots/*.bmp
+screenshots/*.BMP
 
 # Fichiers temporaires, logs & diagnostics
 *.bak

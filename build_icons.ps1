@@ -4,11 +4,11 @@ Add-Type -AssemblyName System.Drawing
 
 $Base       = $PSScriptRoot
 $ConfigPath = Join-Path $Base "project.json"
-$AssetsDir  = Join-Path $Base "assets"
-$UiDir      = Join-Path $Base "SyncFiles\files\app\assets"
+$InstAssets = Join-Path $Base "installeurs\assets"
+$UiDir      = Join-Path $Base "App\qml\assets"
 
 if (-not (Test-Path $ConfigPath)) { throw "Fichier project.json introuvable : $ConfigPath" }
-New-Item -ItemType Directory -Path $AssetsDir, $UiDir -Force | Out-Null
+New-Item -ItemType Directory -Path $InstAssets, $UiDir -Force | Out-Null
 
 $null = Get-Content -Path $ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
 
@@ -48,7 +48,6 @@ function Draw-SyncFilesAppIcon([string]$OutPath, [bool]$Pressed) {
     $strokeCol = if ($Pressed) { [System.Drawing.Color]::FromArgb(255, 210, 232, 250) } else { [System.Drawing.Color]::White }
     $accCol    = if ($Pressed) { [System.Drawing.Color]::FromArgb(255, 235, 160, 32) }  else { [System.Drawing.Color]::FromArgb(255, 243, 176, 44) }
 
-    # Badge MY20 sombre bleu Ford
     $bgRect  = [System.Drawing.RectangleF]::new(6, 6, 116, 116)
     $bgPath  = New-RoundedRectPath 6 6 116 116 24
     $bgBrush = New-Object System.Drawing.Drawing2D.LinearGradientBrush($bgRect, $bgTop, $bgBot, [float]90)
@@ -66,7 +65,6 @@ function Draw-SyncFilesAppIcon([string]$OutPath, [bool]$Pressed) {
     $pBlue.StartCap = [System.Drawing.Drawing2D.LineCap]::Round
     $pBlue.EndCap   = [System.Drawing.Drawing2D.LineCap]::Round
 
-    # Dossier minimaliste trait fin (coherent avec SyncShot MY20)
     $folderPath = New-Object System.Drawing.Drawing2D.GraphicsPath
     $folderPath.AddLine(24, 34, 48, 34)
     $folderPath.AddLine(48, 34, 56, 43)
@@ -77,12 +75,10 @@ function Draw-SyncFilesAppIcon([string]$OutPath, [bool]$Pressed) {
     $g.DrawPath($pMain, $folderPath)
     $folderPath.Dispose()
 
-    # Ligne interne de dossier + traits fichier
     $g.DrawLine($pBlue, 25, 53, 97, 53)
     $g.DrawLine($pBlue, 36, 65, 62, 65)
     $g.DrawLine($pBlue, 36, 76, 54, 76)
 
-    # Loupe visionneuse (badge bas droite)
     $bMask = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(245, 13, 33, 56))
     $g.FillEllipse($bMask, 66, 62, 34, 34)
     $bMask.Dispose()
@@ -97,15 +93,13 @@ function Draw-SyncFilesAppIcon([string]$OutPath, [bool]$Pressed) {
     Save-RgbaCanvas $c $OutPath
 }
 
-$ActivePath  = Join-Path $AssetsDir "Icon_active.png"
-$PressedPath = Join-Path $AssetsDir "Icon_activepressed.png"
+$ActivePath  = Join-Path $InstAssets "Icon_active.png"
+$PressedPath = Join-Path $InstAssets "Icon_activepressed.png"
 
 Draw-SyncFilesAppIcon $ActivePath  $false
 Draw-SyncFilesAppIcon $PressedPath $true
 
 # --- Icones UI internes 36x36 ---
-
-# folder.png
 $c = New-RgbaCanvas 36 36; $g = $c.G
 $b1 = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 224, 162, 42))
 $b2 = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 250, 198, 78))
@@ -115,7 +109,6 @@ $g.FillPath($b1, $p1); $g.FillPath($b2, $p2)
 $b1.Dispose(); $b2.Dispose(); $p1.Dispose(); $p2.Dispose()
 Save-RgbaCanvas $c (Join-Path $UiDir "folder.png")
 
-# file_img.png
 $c = New-RgbaCanvas 36 36; $g = $c.G
 $bF = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 46, 155, 255))
 $pF = New-RoundedRectPath 4 5 28 26 4
@@ -134,7 +127,6 @@ $g.FillPolygon($bM, $pts)
 $bF.Dispose(); $pF.Dispose(); $bS.Dispose(); $bM.Dispose()
 Save-RgbaCanvas $c (Join-Path $UiDir "file_img.png")
 
-# file_txt.png
 $c = New-RgbaCanvas 36 36; $g = $c.G
 $bD = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 226, 236, 246))
 $pD = New-RoundedRectPath 6 4 24 28 3
@@ -146,7 +138,6 @@ $g.FillRectangle($bL, 10, 22, 11, 3)
 $bD.Dispose(); $pD.Dispose(); $bL.Dispose()
 Save-RgbaCanvas $c (Join-Path $UiDir "file_txt.png")
 
-# file_other.png
 $c = New-RgbaCanvas 36 36; $g = $c.G
 $bO = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 140, 160, 182))
 $pO = New-RoundedRectPath 6 4 24 28 3
@@ -154,7 +145,6 @@ $g.FillPath($bO, $pO)
 $bO.Dispose(); $pO.Dispose()
 Save-RgbaCanvas $c (Join-Path $UiDir "file_other.png")
 
-# lock_ro.png
 $c = New-RgbaCanvas 36 36; $g = $c.G
 $pSh = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(255, 243, 176, 44), 3.2)
 $g.DrawArc($pSh, 11, 5, 14, 14, 180, 180)
@@ -166,7 +156,6 @@ $g.FillPath($bLk, $pLk)
 $pSh.Dispose(); $bLk.Dispose(); $pLk.Dispose()
 Save-RgbaCanvas $c (Join-Path $UiDir "lock_ro.png")
 
-# usb.png
 $c = New-RgbaCanvas 36 36; $g = $c.G
 $bCap = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 210, 224, 238))
 $bUsb = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 46, 155, 255))
@@ -176,7 +165,4 @@ $g.FillPath($bUsb, $pUsb)
 $bCap.Dispose(); $bUsb.Dispose(); $pUsb.Dispose()
 Save-RgbaCanvas $c (Join-Path $UiDir "usb.png")
 
-Write-Host "Icones Custom Apps Loader & UI creees :" -ForegroundColor Green
-Write-Host " - $ActivePath" -ForegroundColor Gray
-Write-Host " - $PressedPath" -ForegroundColor Gray
-Write-Host " - $UiDir\*.png" -ForegroundColor Gray
+Write-Host "Icones Custom Apps Loader & UI creees !" -ForegroundColor Green

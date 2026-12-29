@@ -1,6 +1,6 @@
 $ErrorActionPreference = "Stop"
 
-# BUILD Mod - SyncFiles (source de verite : project.json)
+# BUILD Mod - SyncFiles (modele _SAMPLES via project.json)
 
 $Base       = $PSScriptRoot
 $ConfigPath = Join-Path $Base "project.json"
@@ -41,7 +41,7 @@ function Copy-Binary($Source, $Dest) {
     Copy-Item $Source $Dest -Force
 }
 
-# 1. Regenere images et icones depuis app.jon
+# 1. Regenerer images et icones
 if (Test-Path (Join-Path $Base "build_images.ps1")) { & (Join-Path $Base "build_images.ps1") }
 if (Test-Path (Join-Path $Base "build_icons.ps1"))  { & (Join-Path $Base "build_icons.ps1") }
 
@@ -64,49 +64,51 @@ Copy-AsUnixText "$Base\installeurs\autoinstall.sh" "$SyncMyMod\autoinstall.sh" @
     '^APP_FOLDER="[^"]*"' = "APP_FOLDER=""$AppFolder"""
 }
 
-# 3. Fichiers App QML + uninstall.sh + Icones
-$AppSrc = "$Base\SyncFiles\files\app"
+# 3. Application QML (arborescence complete avec components, views et assets)
 $AppDst = "$SyncMyMod\files\app"
 
-Copy-AsUnixText "$AppSrc\SyncFiles.qml" "$AppDst\SyncFiles.qml" @{
+Copy-AsUnixText "$Base\App\qml\SyncFiles.qml" "$AppDst\SyncFiles.qml" @{
     'property string modVersion: "[^"]*"' = "property string modVersion: ""$ModVersion"""
 }
-foreach ($qml in @("SyncFilesI18n.qml", "SyncFilesViewer.qml", "SyncFilesKeyboard.qml", "SyncFilesDialogs.qml")) {
-    Copy-AsUnixText "$AppSrc\$qml" "$AppDst\$qml"
+Get-ChildItem "$Base\App\qml\components\*.qml" | ForEach-Object {
+    Copy-AsUnixText $_.FullName "$AppDst\components\$($_.Name)"
 }
-Copy-AsUnixText "$AppSrc\uninstall.sh" "$AppDst\uninstall.sh" @{
-    '^MODNAME="[^"]*"' = "MODNAME=""$ModName"""
+Get-ChildItem "$Base\App\qml\views\*.qml" | ForEach-Object {
+    Copy-AsUnixText $_.FullName "$AppDst\views\$($_.Name)"
 }
-
-Copy-Binary "$Base\assets\Icon_active.png"        "$AppDst\Icon_active.png"
-Copy-Binary "$Base\assets\Icon_activepressed.png" "$AppDst\Icon_activepressed.png"
-
-Get-ChildItem "$AppSrc\assets\*.png" | ForEach-Object {
+Get-ChildItem "$Base\App\qml\assets\*.png" | ForEach-Object {
     Copy-Binary $_.FullName "$AppDst\assets\$($_.Name)"
 }
 
+# uninstall.sh dans files\app\ (emplacement attendu par app_delete.sh sur la voiture)
+Copy-AsUnixText "$Base\App\scripts\uninstall.sh" "$AppDst\uninstall.sh" @{
+    '^MODNAME="[^"]*"' = "MODNAME=""$ModName"""
+}
+
+# Icones de l'application
+Copy-Binary "$Base\installeurs\assets\Icon_active.png"        "$AppDst\Icon_active.png"
+Copy-Binary "$Base\installeurs\assets\Icon_activepressed.png" "$AppDst\Icon_activepressed.png"
+
 # 4. Daemon QNX
-Copy-AsUnixText "$Base\SyncFiles\files\scripts\syncfiles_daemon.sh" "$SyncMyMod\files\scripts\syncfiles_daemon.sh"
+Copy-AsUnixText "$Base\App\scripts\syncfiles_daemon.sh" "$SyncMyMod\files\scripts\syncfiles_daemon.sh"
 
 # 5. Langues JSON
-Get-ChildItem "$Base\SyncFiles\files\langs\*.json" | ForEach-Object {
+Get-ChildItem "$Base\App\langs\*.json" | ForEach-Object {
     Copy-AsUnixText $_.FullName "$SyncMyMod\files\langs\$($_.Name)"
 }
 
-# 6. Images installation 800x480
+# 6. Images d'installation 800x480
 foreach ($img in @("installation_completed.png", "installation_updated.png", "installation_aborted.png", "installation_uninstalled.png")) {
-    Copy-Binary "$Base\assets\$img" "$SyncMyMod\$img"
-}
-# 7. Docs README (racine ZIP + embarques pour l'onglet A propos)
-foreach ($rm in @("README.md", "README_FR.md", "README_DE.md")) {
-    $srcDoc = "$Base\docs\$rm"
-    if (Test-Path $srcDoc) {
-        Copy-AsUnixText $srcDoc "$ModRoot\$rm"
-        Copy-AsUnixText $srcDoc "$SyncMyMod\files\docs\$rm"
-    }
+    Copy-Binary "$Base\installeurs\assets\$img" "$SyncMyMod\$img"
 }
 
-# 8. Archive finale
+# 7. Documentation Markdown (racine de la cle + docs de l'app)
+Get-ChildItem "$Base\App\docs\*.md" | ForEach-Object {
+    Copy-AsUnixText $_.FullName "$ModRoot\$($_.Name)"
+    Copy-AsUnixText $_.FullName "$SyncMyMod\files\docs\$($_.Name)"
+}
+
+# 8. Archive ZIP finale
 $ZipDest = Join-Path $OutDir $ZipName
 Compress-Archive -Path "$ModRoot\*" -DestinationPath $ZipDest -Force
 

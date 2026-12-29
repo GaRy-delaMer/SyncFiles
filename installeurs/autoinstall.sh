@@ -211,9 +211,8 @@ output "Installing QML application files..." 1
 mkdir -p -- "$APIM_APP_TARGET"
 rm -rf -- "${APIM_APP_TARGET:?}/"*
 cp -R -- "${LOCAL_APP_DIR}/"* "${APIM_APP_TARGET}/"
-chmod 755 "$APIM_APP_TARGET" "${APIM_APP_TARGET}/assets" 2>/dev/null || true
-chmod 644 "${APIM_APP_TARGET}"/*.qml "${APIM_APP_TARGET}"/*.png 2>/dev/null || true
-chmod 644 "${APIM_APP_TARGET}/assets/"*.png 2>/dev/null || true
+chmod -R 755 "$APIM_APP_TARGET" 2>/dev/null || true
+chmod -R a+r "$APIM_APP_TARGET" 2>/dev/null || true
 chmod 755 "${APIM_APP_TARGET}/uninstall.sh" 2>/dev/null || true
 
 progress 60
