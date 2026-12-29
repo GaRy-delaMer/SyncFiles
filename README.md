@@ -17,7 +17,7 @@ Designed with an automotive-grade touch UI and strict anti-brick protections, it
 - **Safe File Management:** Copy, Move, Rename, New Folder (built-in AZERTY/QWERTY touch keyboard), and Delete (with mandatory confirmation & extra warning for other mods' folders).
 - **Anti-Brick Guard:** Strict daemon-side whitelist. `/fs/mp/`, `/fs/rwdata/`, `/fs/tmpfs/`, `/fs/usb8` (`virtual_usb.img`), and core system paths are strictly read-only. Zero writes to `/fs/rwdata/` and zero idle flash wear (RAM IPC via `/fs/tmpfs/syncfiles/`).
 - **Multilingual & Themes:** Auto / EN / FR / DE, Auto / Day / Night themes, plus built-in README viewer.
-- **Smart Installer:** Single-reboot Update when a different version is detected, 6s countdown Auto-Uninstall when the same version is detected, plus native `uninstall.sh` hook for Custom Apps Loader long-press delete.
+- **Smart Installer:** Single-reboot install and update (existing settings are kept). Uninstall is handled by Custom Apps Loader (long-press delete) through the native `uninstall.sh` hook.
 
 ## Requirements
 
@@ -30,10 +30,11 @@ Designed with an automotive-grade touch UI and strict anti-brick protections, it
 1. Extract the ZIP contents to the root of a FAT32/exFAT USB drive (`DONTINDX.MSA` + `SyncMyMod/`).
 2. Plug into your car and wait for the completion screen, then remove the USB stick to reboot.
 3. Launch from **Apps -> Custom Apps -> SyncFiles**.
-4. To update to a newer version: plug in the new version (single reboot). To uninstall: plug in the same version again (6s countdown) or long-press the SyncFiles icon in Custom Apps.
+4. To update: plug in the new version (single reboot). Plugging in the same version again reinstalls it.
+5. To uninstall: long-press the SyncFiles icon in Custom Apps and choose Delete.
 
 ## Credits
 
 - **Au{R}oN (FMods Team)** for FMods Tools & Custom Apps Loader.
 
-![Aperçu de SyncMood](dist/ScreenShots.png)
+![SyncFiles screenshots](dist/ScreenShots.png)
