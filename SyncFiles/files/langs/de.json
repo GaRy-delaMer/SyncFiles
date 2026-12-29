@@ -72,6 +72,11 @@
     "ok_DELETE": "Gelöscht.",
     "ok_COPY": "Kopiert.",
     "ok_MOVE": "Verschoben.",
-    "ok_SCAN": "USB aktualisiert."
+    "ok_SCAN": "USB aktualisiert.",
+    "busy_COPY": "Kopiere: {0}",
+    "busy_MOVE": "Verschiebe: {0}",
+    "busy_DELETE": "Lösche: {0}",
+    "busy_RENAME": "Umbenennen in: {0}",
+    "busy_MKDIR": "Erstelle Ordner: {0}",
+    "busy_SCAN": "Suche USB-Laufwerke..."
   }
-  

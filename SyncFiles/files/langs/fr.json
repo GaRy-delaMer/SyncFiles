@@ -72,6 +72,11 @@
     "ok_DELETE": "Élément supprimé.",
     "ok_COPY": "Copie terminée.",
     "ok_MOVE": "Déplacement terminé.",
-    "ok_SCAN": "Stockage USB actualisé."
+    "ok_SCAN": "Stockage USB actualisé.",
+    "busy_COPY": "Copie en cours : {0}",
+    "busy_MOVE": "Déplacement en cours : {0}",
+    "busy_DELETE": "Suppression en cours : {0}",
+    "busy_RENAME": "Renommage vers : {0}",
+    "busy_MKDIR": "Création du dossier : {0}",
+    "busy_SCAN": "Recherche des clés USB..."
   }
-  

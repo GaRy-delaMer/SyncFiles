@@ -6,7 +6,7 @@
   "modName": "SYNCFILES",
   "displayName": "SYNCFILES",
   "fancyName": "SyncFiles",
-  "version": "1.0",
+  "version": "1.01",
   "author": "GaRy delaMer",
   "zipName": "SyncFiles_v{version}.zip",
   "images": {
@@ -32,6 +32,11 @@
       "badge": "INSTALLATION COMPLETED",
       "title": "SyncFiles v{version} is ready!",
       "body": "After reboot, open Apps -> Custom Apps -> SyncFiles to browse files, inspect logs and review SyncShot captures."
+    },
+    "updated": {
+      "badge": "UPDATE COMPLETED",
+      "title": "SyncFiles v{version} updated!",
+      "body": "SyncFiles has been updated cleanly. Your preferences and saved mod data were preserved."
     },
     "uninstalled": {
       "badge": "App UNINSTALLED",

@@ -1,14 +1,14 @@
 $ErrorActionPreference = "Stop"
 
-# BUILD Mod - SyncFiles (source de verite : app.json)
+# BUILD Mod - SyncFiles (source de verite : project.json)
 
 $Base       = $PSScriptRoot
-$ConfigPath = Join-Path $Base "app.json"
+$ConfigPath = Join-Path $Base "project.json"
 $Stage      = Join-Path $Base "staging"
 $OutDir     = Join-Path $Base "dist"
 $Utf8NoBom  = New-Object System.Text.UTF8Encoding($false)
 
-if (-not (Test-Path $ConfigPath)) { throw "Fichier app.json introuvable : $ConfigPath" }
+if (-not (Test-Path $ConfigPath)) { throw "Fichier project.json introuvable : $ConfigPath" }
 $Cfg = Get-Content -Path $ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
 
 $ModVersion = $Cfg.version
@@ -86,7 +86,7 @@ Get-ChildItem "$AppSrc\assets\*.png" | ForEach-Object {
 }
 
 # 4. Daemon QNX
-Copy-AsUnixText "$Base\SyncFiles\files\scripts\syncfilesd.sh" "$SyncMyMod\files\scripts\syncfilesd.sh"
+Copy-AsUnixText "$Base\SyncFiles\files\scripts\syncfiles_daemon.sh" "$SyncMyMod\files\scripts\syncfiles_daemon.sh"
 
 # 5. Langues JSON
 Get-ChildItem "$Base\SyncFiles\files\langs\*.json" | ForEach-Object {
@@ -94,10 +94,9 @@ Get-ChildItem "$Base\SyncFiles\files\langs\*.json" | ForEach-Object {
 }
 
 # 6. Images installation 800x480
-foreach ($img in @("installation_completed.png", "installation_aborted.png", "installation_uninstalled.png")) {
+foreach ($img in @("installation_completed.png", "installation_updated.png", "installation_aborted.png", "installation_uninstalled.png")) {
     Copy-Binary "$Base\assets\$img" "$SyncMyMod\$img"
 }
-
 # 7. Docs README (racine ZIP + embarques pour l'onglet A propos)
 foreach ($rm in @("README.md", "README_FR.md", "README_DE.md")) {
     $srcDoc = "$Base\docs\$rm"

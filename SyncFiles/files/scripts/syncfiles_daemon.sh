@@ -2,11 +2,11 @@
 ################################################################################
 # SyncFiles Daemon (QNX 6.x / Ford SYNC 3.4)
 # Author : GaRy delaMer
-# Role   : Secure file operations, USB/df-k probing, large log slicing
-# Rules  : Zero writes when idle; RAM IPC (/fs/tmpfs/syncfiles); strict whitelist
+# Role   : Secure file ops, auto USB detect, df-k probe, large log slicing
+# Rules  : RAM IPC (/fs/tmpfs/syncfiles); strict RO/RW whitelist; 0 idle writes
 ################################################################################
 
-PATH=/fs/rwdata/dev:/bin:/usr/bin:/sbin:/usr/sbin:$PATH
+PATH=/proc/boot:/bin:/usr/bin:/sbin:/usr/sbin:/fs/mp/bin:/fs/mp/usr/bin:/fs/rwdata/dev:$PATH
 
 DATA_DIR="/fs/images/fmods_mods_data/syncfiles"
 IPC_DIR="/fs/tmpfs/syncfiles"
@@ -17,18 +17,52 @@ STATUS_TMP="${IPC_DIR}/status.json.tmp"
 SLICE_FILE="${IPC_DIR}/slice.txt"
 SLICE_TMP="${IPC_DIR}/slice.txt.tmp"
 PID_FILE="${IPC_DIR}/daemon.pid"
+LOG_FILE="${IPC_DIR}/daemon.log"
 
-# Reserve de securite sur /fs/images (20 Mo en Ko)
 IMAGES_MIN_FREE_KB=20480
-# Limite d'octet pour READ_HEAD / READ_TAIL (128 Ko)
-SLICE_MAX_BYTES=131072
+SLICE_MAX_KB=128
 SLICE_LINES=300
 
-mkdir -p -- "${DATA_DIR}" "${IPC_DIR}"
-echo "$$" > "${PID_FILE}"
+# Evite une double instance
+if [ -f "${PID_FILE}" ]; then
+    OLD_PID=$(cat "${PID_FILE}" 2>/dev/null)
+    if [ -n "${OLD_PID}" ] && kill -0 "${OLD_PID}" 2>/dev/null; then
+        exit 0
+    fi
+fi
+
+# Attend /fs/tmpfs au boot (max 30 s)
+_w=0
+while [ ! -d /fs/tmpfs ] && [ "${_w}" -lt 30 ]; do
+    sleep 1
+    _w=$((_w + 1))
+done
+
+mkdir -p -- "${IPC_DIR}" 2>/dev/null
+chmod 777 "${IPC_DIR}" 2>/dev/null
+echo "$$" > "${PID_FILE}" 2>/dev/null
+chmod 644 "${PID_FILE}" 2>/dev/null
+
+log_ram() {
+    _ts=$(date +%H:%M:%S 2>/dev/null || echo "00:00:00")
+    echo "[${_ts}] $1" >> "${LOG_FILE}" 2>/dev/null
+    chmod 644 "${LOG_FILE}" 2>/dev/null
+    if [ -f "${LOG_FILE}" ]; then
+        _lc=$(wc -l < "${LOG_FILE}" 2>/dev/null || echo 0)
+        case "${_lc}" in
+            ''|*[!0-9]*) _lc=0 ;;
+        esac
+        if [ "${_lc}" -gt 80 ]; then
+            tail -n 40 "${LOG_FILE}" > "${LOG_FILE}.tmp" 2>/dev/null && mv -f "${LOG_FILE}.tmp" "${LOG_FILE}" 2>/dev/null
+            chmod 644 "${LOG_FILE}" 2>/dev/null
+        fi
+    fi
+}
+
+log_ram "Starting syncfiles_daemon.sh pid=$$"
 
 # ------------------------------------------------------------------------------
-# Utilitaires JSON / Chemins / Validation
+# Utilitaires JSON / Chemins / Validation (pur sh QNX)
 # ------------------------------------------------------------------------------
 
 json_escape() {
@@ -36,9 +70,9 @@ json_escape() {
 }
 
 has_bad_chars() {
-    case "$1" in
-        *[![:print:]]*) return 0 ;;
-    esac
+    _raw="$1"
+    _clean=$(printf '%s' "${_raw}" | tr -d '\001-\037\177')
+    [ "${_raw}" != "${_clean}" ] && return 0
     return 1
 }
 
@@ -50,14 +84,12 @@ strip_trailing_slash() {
     printf '%s' "${p}"
 }
 
-# Resout le chemin physique canonique d'un dossier existant via cd -P / pwd -P
 resolve_existing_dir() {
     d=$(strip_trailing_slash "$1")
     [ -d "${d}" ] || return 1
     (cd -P -- "${d}" 2>/dev/null && pwd -P)
 }
 
-# Resout le chemin canonique d'un element existant (fichier ou dossier, sans suivre un symlink final)
 resolve_existing_item() {
     raw=$(strip_trailing_slash "$1")
     case "${raw}" in
@@ -85,27 +117,6 @@ resolve_existing_item() {
     fi
 }
 
-# Resout le chemin canonique d'une cible potentiellement inexistante (parent doit exister)
-resolve_target_path() {
-    raw=$(strip_trailing_slash "$1")
-    case "${raw}" in
-        /*) ;;
-        *) return 1 ;;
-    esac
-    parent="${raw%/*}"
-    [ -z "${parent}" ] && parent="/"
-    base="${raw##*/}"
-    [ -z "${base}" ] && return 1
-    [ "${base}" = "." ] || [ "${base}" = ".." ] && return 1
-    r_parent=$(resolve_existing_dir "${parent}") || return 1
-    if [ "${r_parent}" = "/" ]; then
-        printf '/%s' "${base}"
-    else
-        printf '%s/%s' "${r_parent}" "${base}"
-    fi
-}
-
-# Verifie si le nom de fichier simple est sain (pas de slash, pas . ou ..)
 is_valid_name() {
     n="$1"
     [ -z "${n}" ] && return 1
@@ -118,11 +129,9 @@ is_valid_name() {
 }
 
 # ------------------------------------------------------------------------------
-# Whitelist stricte Anti-Brick (Lecture vs Ecriture)
+# Whitelist stricte Anti-Brick
 # ------------------------------------------------------------------------------
 
-# Lecture seule autorisee : /fs/usb0..3, /fs/images, /fs/mp, /fs/rwdata
-# Exclut strictement /fs/usb8 (virtual_usb.img de Custom Apps Loader)
 is_readable_path() {
     case "$1" in
         /fs/usb0|/fs/usb0/*|\
@@ -131,14 +140,14 @@ is_readable_path() {
         /fs/usb3|/fs/usb3/*|\
         /fs/images|/fs/images/*|\
         /fs/mp|/fs/mp/*|\
-        /fs/rwdata|/fs/rwdata/*)
+        /fs/rwdata|/fs/rwdata/*|\
+        /fs/tmpfs|/fs/tmpfs/*)
             return 0 ;;
         *)
             return 1 ;;
     esac
 }
 
-# Dossier parent autorise en ecriture (y compris la racine /fs/usb0..3 ou /fs/images/fmods_mods_data)
 is_writable_parent() {
     case "$1" in
         /fs/usb0|/fs/usb0/*|\
@@ -152,7 +161,6 @@ is_writable_parent() {
     esac
 }
 
-# Element cible modifiable / supprimable (jamais les racines usbX ni fmods_mods_data ni syncfiles)
 is_writable_item() {
     case "$1" in
         /fs/images/fmods_mods_data/syncfiles|/fs/images/fmods_mods_data/syncfiles/*)
@@ -165,12 +173,9 @@ is_writable_item() {
     esac
 }
 
-# Pour COPY/MKDIR dans le dossier syncfiles : autorise creation de sous-dossiers/copies
-# sans jamais ecraser les fichiers du demon
 is_protected_self() {
     case "$1" in
         /fs/images/fmods_mods_data/syncfiles|\
-        /fs/images/fmods_mods_data/syncfiles/syncfilesd.sh|\
         /fs/images/fmods_mods_data/syncfiles/langs|\
         /fs/images/fmods_mods_data/syncfiles/langs/*|\
         /fs/images/fmods_mods_data/syncfiles/docs|\
@@ -182,34 +187,49 @@ is_protected_self() {
 }
 
 # ------------------------------------------------------------------------------
-# Parsing fiable df -k QNX (jeton avant %) + Probe USB RW
+# Parsing df -k QNX (identique SyncShot) + Probe USB
 # ------------------------------------------------------------------------------
 
-# Renvoie "total_kb avail_kb pct mount" pour un chemin donne
-get_df_info() {
-    target="$1"
-    line=$(df -k "${target}" 2>/dev/null | awk '
-        NR > 1 {
-            for (i = 1; i <= NF; i++) {
-                if ($i ~ /%$/ && i >= 4) {
-                    pct = $i
-                    sub(/%/, "", pct)
-                    avail = $(i - 1)
-                    total = $(i - 3)
-                    mnt = ""
-                    if (i < NF) mnt = $(i + 1)
-                    if (total ~ /^[0-9]+$/ && avail ~ /^[0-9]+$/) {
-                        printf "%s %s %s %s\n", total, avail, pct, mnt
-                        exit
-                    }
-                }
-            }
-        }
-    ')
-    [ -n "${line}" ] && printf '%s' "${line}"
+get_avail_kb() {
+    DF_RAW=$(df -k "$1" 2>/dev/null)
+    IS_512=0
+    if [ -z "${DF_RAW}" ]; then
+        DF_RAW=$(df "$1" 2>/dev/null)
+        case "${DF_RAW}" in
+            *512-blocks*|*512\ blocks*) IS_512=1 ;;
+        esac
+    fi
+
+    PREV=""
+    FOUND=""
+    for tok in ${DF_RAW}; do
+        case "${tok}" in
+            *%)
+                case "${PREV}" in
+                    ''|*[!0-9]*) ;;
+                    *) FOUND="${PREV}" ;;
+                esac
+                ;;
+        esac
+        PREV="${tok}"
+    done
+
+    [ -z "${FOUND}" ] && echo "" && return 1
+    if [ "${IS_512}" = "1" ]; then
+        echo $((FOUND / 2))
+    else
+        echo "${FOUND}"
+    fi
 }
 
-# Verifie qu'un port USB est reellement monte (mountpoint == /fs/usbX) et teste RW
+get_usb_signature() {
+    SIG=""
+    for u in /fs/usb0 /fs/usb1 /fs/usb2 /fs/usb3; do
+        [ -d "${u}" ] && SIG="${SIG}${u};"
+    done
+    echo "${SIG}"
+}
+
 probe_usb_port() {
     u="$1"
     upath="/fs/usb${u}"
@@ -218,31 +238,25 @@ probe_usb_port() {
         return
     fi
 
-    df_res=$(get_df_info "${upath}")
-    if [ -z "${df_res}" ]; then
-        printf '{"port":"usb%s","path":"%s","mounted":false,"rw":false,"totalKb":0,"availKb":0}' "${u}" "${upath}"
-        return
-    fi
+    avl_kb=$(get_avail_kb "${upath}")
+    case "${avl_kb}" in
+        ''|*[!0-9]*) avl_kb="" ;;
+    esac
 
-    set -- ${df_res}
-    tot_kb="$1"
-    avl_kb="$2"
-    mnt="$4"
-
-    if [ "${mnt}" != "${upath}" ]; then
+    if [ -z "${avl_kb}" ]; then
         printf '{"port":"usb%s","path":"%s","mounted":false,"rw":false,"totalKb":0,"availKb":0}' "${u}" "${upath}"
         return
     fi
 
     rw="false"
     probe="${upath}/.syncfiles_rw_probe_$$"
-    if ( : > "${probe}" ) 2>/dev/null; then
+    if touch "${probe}" 2>/dev/null; then
         rm -f -- "${probe}" 2>/dev/null
         rw="true"
     fi
 
-    printf '{"port":"usb%s","path":"%s","mounted":true,"rw":%s,"totalKb":%s,"availKb":%s}' \
-        "${u}" "${upath}" "${rw}" "${tot_kb}" "${avl_kb}"
+    printf '{"port":"usb%s","path":"%s","mounted":true,"rw":%s,"totalKb":0,"availKb":%s}' \
+        "${u}" "${upath}" "${rw}" "${avl_kb}"
 }
 
 scan_storage_json() {
@@ -251,21 +265,20 @@ scan_storage_json() {
     u2=$(probe_usb_port 2)
     u3=$(probe_usb_port 3)
 
-    img_tot=0
-    img_avl=0
-    img_df=$(get_df_info "/fs/images/fmods_mods_data")
-    if [ -n "${img_df}" ]; then
-        set -- ${img_df}
-        img_tot="$1"
-        img_avl="$2"
-    fi
+    img_avl=$(get_avail_kb "/fs/images")
+    case "${img_avl}" in
+        ''|*[!0-9]*) img_avl=0 ;;
+    esac
 
-    printf '{"usbs":[%s,%s,%s,%s],"imagesTotalKb":%s,"imagesAvailKb":%s}' \
-        "${u0}" "${u1}" "${u2}" "${u3}" "${img_tot}" "${img_avl}"
+    printf '{"usbs":[%s,%s,%s,%s],"imagesTotalKb":0,"imagesAvailKb":%s}' \
+        "${u0}" "${u1}" "${u2}" "${u3}" "${img_avl}"
 }
 
-# Cache stockage en memoire RAM (mis a jour au demarrage + sur SCAN ou apres ecriture)
+LAST_USB_SIG=$(get_usb_signature)
 STORAGE_JSON=$(scan_storage_json)
+log_ram "Initial scan sig=${LAST_USB_SIG}"
+
+ST_SEQ=0
 
 write_status() {
     req_id="$1"
@@ -273,7 +286,8 @@ write_status() {
     action="$3"
     code="$4"
     msg="$5"
-    ts=$(date +%s 2>/dev/null || echo 0)
+    ST_SEQ=$((ST_SEQ + 1))
+    ts=$(date +%H%M%S 2>/dev/null || echo "0")
 
     esc_req=$(json_escape "${req_id}")
     esc_st=$(json_escape "${state}")
@@ -281,23 +295,28 @@ write_status() {
     esc_code=$(json_escape "${code}")
     esc_msg=$(json_escape "${msg}")
 
-    printf '{"pid":%s,"ts":%s,"reqId":"%s","state":"%s","action":"%s","code":"%s","message":"%s","storage":%s}\n' \
-        "$$" "${ts}" "${esc_req}" "${esc_st}" "${esc_act}" "${esc_code}" "${esc_msg}" "${STORAGE_JSON}" \
-        > "${STATUS_TMP}" && mv -f "${STATUS_TMP}" "${STATUS_FILE}"
+    # "ts":"%s" entre guillemets pour eviter l'erreur JSON sur les zeros en debut de nombre (ex: 013910)
+    printf '{"pid":%s,"seq":%s,"ts":"%s","reqId":"%s","state":"%s","action":"%s","code":"%s","message":"%s","storage":%s}\n' \
+        "$$" "${ST_SEQ}" "${ts}" "${esc_req}" "${esc_st}" "${esc_act}" "${esc_code}" "${esc_msg}" "${STORAGE_JSON}" \
+        > "${STATUS_TMP}" 2>/dev/null
+    chmod 644 "${STATUS_TMP}" 2>/dev/null
+    mv -f "${STATUS_TMP}" "${STATUS_FILE}" 2>/dev/null
 }
 
-# Controle l'espace libre destination avant COPY / MOVE
 check_dest_space() {
     src_path="$1"
     dst_dir="$2"
 
-    src_kb=$(du -sk -- "${src_path}" 2>/dev/null | awk 'NR==1{print $1}')
-    [ -z "${src_kb}" ] && src_kb=0
+    set -- $(du -sk -- "${src_path}" 2>/dev/null)
+    src_kb="$1"
+    case "${src_kb}" in
+        ''|*[!0-9]*) src_kb=0 ;;
+    esac
 
-    df_res=$(get_df_info "${dst_dir}")
-    [ -z "${df_res}" ] && return 1
-    set -- ${df_res}
-    avl_kb="$2"
+    avl_kb=$(get_avail_kb "${dst_dir}")
+    case "${avl_kb}" in
+        ''|*[!0-9]*) return 1 ;;
+    esac
 
     need_kb="${src_kb}"
     case "${dst_dir}" in
@@ -306,10 +325,7 @@ check_dest_space() {
             ;;
     esac
 
-    if [ "${avl_kb}" -lt "${need_kb}" ]; then
-        return 1
-    fi
-    return 0
+    [ "${avl_kb}" -ge "${need_kb}" ]
 }
 
 # ------------------------------------------------------------------------------
@@ -330,12 +346,13 @@ process_command() {
     case "${action}" in
         SCAN)
             write_status "${req_id}" "busy" "SCAN" "BUSY" "Scanning USB ports..."
+            LAST_USB_SIG=$(get_usb_signature)
             STORAGE_JSON=$(scan_storage_json)
+            log_ram "SCAN sig=${LAST_USB_SIG}"
             write_status "${req_id}" "done" "SCAN" "OK" "Storage refreshed."
             ;;
 
         MKDIR)
-            # arg1 = dossier parent, arg2 = nom du nouveau dossier
             if ! is_valid_name "${arg2}"; then
                 write_status "${req_id}" "error" "MKDIR" "ERR_INVALID_NAME" "Invalid folder name."
                 return
@@ -360,7 +377,6 @@ process_command() {
             ;;
 
         RENAME)
-            # arg1 = chemin complet source, arg2 = nouveau nom simple
             if ! is_valid_name "${arg2}"; then
                 write_status "${req_id}" "error" "RENAME" "ERR_INVALID_NAME" "Invalid target name."
                 return
@@ -385,7 +401,6 @@ process_command() {
             ;;
 
         DELETE)
-            # arg1 = chemin complet cible
             r_src=$(resolve_existing_item "${arg1}")
             if [ -z "${r_src}" ] || ! is_writable_item "${r_src}" || is_protected_self "${r_src}"; then
                 write_status "${req_id}" "error" "DELETE" "ERR_READ_ONLY" "Target is protected or read-only."
@@ -406,7 +421,6 @@ process_command() {
             ;;
 
         COPY)
-            # arg1 = chemin complet source, arg2 = dossier parent destination
             r_src=$(resolve_existing_item "${arg1}")
             r_dst_dir=$(resolve_existing_dir "${arg2}")
             if [ -z "${r_src}" ] || ! is_readable_path "${r_src}"; then
@@ -441,7 +455,7 @@ process_command() {
                 return
             fi
             write_status "${req_id}" "busy" "COPY" "BUSY" "Copying..."
-            if cp -RP -- "${r_src}" "${target}" 2>/dev/null; then
+            if cp -RP -- "${r_src}" "${target}" 2>/dev/null || cp -R -- "${r_src}" "${target}" 2>/dev/null; then
                 sync
                 STORAGE_JSON=$(scan_storage_json)
                 write_status "${req_id}" "done" "COPY" "OK" "Copied successfully."
@@ -452,7 +466,6 @@ process_command() {
             ;;
 
         MOVE)
-            # arg1 = chemin complet source, arg2 = dossier parent destination
             r_src=$(resolve_existing_item "${arg1}")
             r_dst_dir=$(resolve_existing_dir "${arg2}")
             if [ -z "${r_src}" ] || ! is_writable_item "${r_src}" || is_protected_self "${r_src}"; then
@@ -482,7 +495,6 @@ process_command() {
                 write_status "${req_id}" "error" "MOVE" "ERR_EXISTS" "Target already exists in destination."
                 return
             fi
-            # Si meme filesystem rapide sinon verification espace
             if ! check_dest_space "${r_src}" "${r_dst_dir}"; then
                 write_status "${req_id}" "error" "MOVE" "ERR_NO_SPACE" "Not enough free space in destination."
                 return
@@ -498,7 +510,6 @@ process_command() {
             ;;
 
         READ_HEAD|READ_TAIL)
-            # arg1 = chemin fichier lisible
             r_src=$(resolve_existing_item "${arg1}")
             if [ -z "${r_src}" ] || ! is_readable_path "${r_src}" || [ ! -f "${r_src}" ]; then
                 write_status "${req_id}" "error" "${action}" "ERR_NOT_FOUND" "File unreadable or not found."
@@ -506,11 +517,12 @@ process_command() {
             fi
             write_status "${req_id}" "busy" "${action}" "BUSY" "Reading file preview..."
             if [ "${action}" = "READ_HEAD" ]; then
-                head -n "${SLICE_LINES}" -- "${r_src}" 2>/dev/null | dd bs=1 count="${SLICE_MAX_BYTES}" 2>/dev/null > "${SLICE_TMP}"
+                head -n "${SLICE_LINES}" -- "${r_src}" 2>/dev/null | dd bs=1024 count="${SLICE_MAX_KB}" 2>/dev/null > "${SLICE_TMP}"
             else
-                tail -n "${SLICE_LINES}" -- "${r_src}" 2>/dev/null | tail -c "${SLICE_MAX_BYTES}" 2>/dev/null > "${SLICE_TMP}"
+                tail -n "${SLICE_LINES}" -- "${r_src}" 2>/dev/null | tail -c $((SLICE_MAX_KB * 1024)) 2>/dev/null > "${SLICE_TMP}"
             fi
             if [ -f "${SLICE_TMP}" ]; then
+                chmod 644 "${SLICE_TMP}" 2>/dev/null
                 mv -f -- "${SLICE_TMP}" "${SLICE_FILE}"
                 write_status "${req_id}" "done" "${action}" "OK" "Preview ready."
             else
@@ -525,14 +537,14 @@ process_command() {
 }
 
 # ------------------------------------------------------------------------------
-# Initialisation & Boucle Principale (0 ecriture flash au repos)
+# Boucle Principale
 # ------------------------------------------------------------------------------
 
 write_status "boot" "idle" "INIT" "OK" "SyncFiles daemon ready."
+log_ram "Ready, entering main loop"
 
 while true; do
     if [ -f "${CMD_FILE}" ]; then
-        # Attend que le marqueur __END__ soit ecrit par QML (max ~1s)
         if grep -q '^__END__$' "${CMD_FILE}" 2>/dev/null; then
             mv -f -- "${CMD_FILE}" "${CMD_WORK}" 2>/dev/null
             if [ -f "${CMD_WORK}" ]; then
@@ -551,5 +563,25 @@ while true; do
             fi
         fi
     fi
+
+    CUR_SIG=$(get_usb_signature)
+    if [ "${CUR_SIG}" != "${LAST_USB_SIG}" ]; then
+        sleep 1
+        CUR_SIG=$(get_usb_signature)
+        LAST_USB_SIG="${CUR_SIG}"
+        STORAGE_JSON=$(scan_storage_json)
+        log_ram "USB change sig=${CUR_SIG}"
+        write_status "auto" "idle" "SCAN" "OK" "USB storage updated."
+    elif [ -n "${CUR_SIG}" ]; then
+        case "${STORAGE_JSON}" in
+            *'"mounted":true'*) ;;
+            *)
+                STORAGE_JSON=$(scan_storage_json)
+                log_ram "USB late mount retry sig=${CUR_SIG}"
+                write_status "auto" "idle" "SCAN" "OK" "USB storage updated."
+                ;;
+        esac
+    fi
+
     sleep 1
 done

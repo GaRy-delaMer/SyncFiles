@@ -22,4 +22,5 @@ if [ -f "${INSTALLED_MODS}" ]; then
 fi
 
 rm -f -- "${DATA_DIR}/syncfilesd.sh" 2>/dev/null || true
+rm -f -- "/fs/mp/scripts/syncfiles_daemon.sh" 2>/dev/null || true
 rm -rf -- "${DATA_DIR}/langs" "${DATA_DIR}/docs" 2>/dev/null || true

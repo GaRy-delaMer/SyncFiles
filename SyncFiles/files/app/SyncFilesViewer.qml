@@ -342,30 +342,31 @@ Rectangle {
             width: imgFlick.width - 40
             wrapMode: Text.WordWrap
         }
+    }
 
-        Rectangle {
-            anchors.left: parent.left
-            anchors.leftMargin: 12
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: 12
-            width: infoCol.implicitWidth + 24
-            height: infoCol.implicitHeight + 16
-            radius: 10
-            color: colors ? colors.overlay : "#dd0a1320"
-            border.width: 1
-            border.color: colors ? colors.border : "#284463"
-            visible: root.showInfo
+    // Info epinglee a l'ecran meme en zoom 2x (hors du Flickable)
+    Rectangle {
+        anchors.left: parent.left
+        anchors.leftMargin: 12
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 12
+        width: infoCol.implicitWidth + 24
+        height: infoCol.implicitHeight + 16
+        radius: 10
+        color: colors ? colors.overlay : "#dd0a1320"
+        border.width: 1
+        border.color: colors ? colors.border : "#284463"
+        visible: root.mode === "image" && root.showInfo
 
-            Column {
-                id: infoCol
-                anchors.centerIn: parent
-                spacing: 3
-                Text { text: root.filePath; color: "#ffffff"; font.pixelSize: 12; width: 520; elide: Text.ElideLeft }
-                Text {
-                    text: fmtSize(root.fileSize) + "  |  " + (root.imageList.length > 0 ? ((root.imageIndex + 1) + "/" + root.imageList.length) : "1/1")
-                    color: "#cbd5e1"
-                    font.pixelSize: 12
-                }
+        Column {
+            id: infoCol
+            anchors.centerIn: parent
+            spacing: 3
+            Text { text: root.filePath; color: "#ffffff"; font.pixelSize: 12; width: 520; elide: Text.ElideLeft }
+            Text {
+                text: fmtSize(root.fileSize) + "  |  " + (root.imageList.length > 0 ? ((root.imageIndex + 1) + "/" + root.imageList.length) : "1/1")
+                color: "#cbd5e1"
+                font.pixelSize: 12
             }
         }
     }

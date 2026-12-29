@@ -72,6 +72,11 @@
     "ok_DELETE": "Item deleted.",
     "ok_COPY": "Copy completed.",
     "ok_MOVE": "Move completed.",
-    "ok_SCAN": "USB storage refreshed."
+    "ok_SCAN": "USB storage refreshed.",
+    "busy_COPY": "Copying: {0}",
+    "busy_MOVE": "Moving: {0}",
+    "busy_DELETE": "Deleting: {0}",
+    "busy_RENAME": "Renaming to: {0}",
+    "busy_MKDIR": "Creating folder: {0}",
+    "busy_SCAN": "Scanning USB ports..."
   }
-  

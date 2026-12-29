@@ -9,7 +9,7 @@ Rectangle {
     color: colors.bg
 
     // ---- Config & Chemins ----
-    property string modVersion: "1.0"
+    property string modVersion: "1.0.1"
     property string dataDir: "/fs/images/fmods_mods_data/syncfiles"
     property string configPath: dataDir + "/config.json"
     property string ipcDir: "/fs/tmpfs/syncfiles"
@@ -40,8 +40,9 @@ Rectangle {
     // Etat Demon
     property var daemonStatus: null
     property bool daemonAlive: false
-    property int lastDaemonTs: 0
+    property string daemonErr: ""
     property bool busy: false
+    property string busyText: ""
     property string pendingReqId: ""
     property string pendingAction: ""
     property string pendingSlicePath: ""
@@ -111,7 +112,7 @@ Rectangle {
         overlay: "#dc060c14"
     })
 
-    // ---- Helpers Chemins & Securite (miroir de syncfilesd.sh) ----
+    // ---- Helpers Chemins & Securite ----
 
     function cleanPath(p) {
         var s = String(p || "")
@@ -160,7 +161,6 @@ Rectangle {
     function isProtectedSelf(path) {
         var p = cleanPath(path)
         if (p === "/fs/images/fmods_mods_data/syncfiles") return true
-        if (p === "/fs/images/fmods_mods_data/syncfiles/syncfilesd.sh") return true
         if (p === "/fs/images/fmods_mods_data/syncfiles/langs" || p.indexOf("/fs/images/fmods_mods_data/syncfiles/langs/") === 0) return true
         if (p === "/fs/images/fmods_mods_data/syncfiles/docs" || p.indexOf("/fs/images/fmods_mods_data/syncfiles/docs/") === 0) return true
         return false
@@ -187,7 +187,7 @@ Rectangle {
     function canGoUp(path) {
         var p = cleanPath(path)
         if (p === "/fs/usb0" || p === "/fs/usb1" || p === "/fs/usb2" || p === "/fs/usb3") return false
-        if (p === "/fs/images" || p === "/fs/mp" || p === "/fs/rwdata") return false
+        if (p === "/fs/images" || p === "/fs/mp" || p === "/fs/rwdata" || p === "/fs/tmpfs") return false
         return p.lastIndexOf("/") > 0
     }
 
@@ -291,7 +291,6 @@ Rectangle {
         } else if (isTextExt(ext)) {
             viewer.openText(fullPath, name, sizeBytes)
         } else {
-            // Pour un fichier sans extension connue, selectionner pour action
             hasSelection = true
             selPath = fullPath
             selName = name
@@ -331,8 +330,18 @@ Rectangle {
 
     // ---- Client IPC Demon ----
 
-    function sendCommand(action, arg1, arg2) {
-        if (busy) return
+    function busyLabelFor(action, arg1, arg2) {
+        if (action === "COPY")   return sfI18n.trf("busy_COPY",   String(arg1).split("/").pop())
+        if (action === "MOVE")   return sfI18n.trf("busy_MOVE",   String(arg1).split("/").pop())
+        if (action === "DELETE") return sfI18n.trf("busy_DELETE", String(arg1).split("/").pop())
+        if (action === "RENAME") return sfI18n.trf("busy_RENAME", String(arg2))
+        if (action === "MKDIR")  return sfI18n.trf("busy_MKDIR",  String(arg2))
+        if (action === "SCAN")   return sfI18n.tr("busy_SCAN", "Scanning USB ports...")
+        return sfI18n.tr("label_busy")
+    }
+
+    function sendCommand(action, arg1, arg2, silent) {
+        if (busy && !silent) return
         reqCounter += 1
         var rid = String(Date.now()) + "_" + String(reqCounter)
         var payload = rid + "\n" + action + "\n" + String(arg1 || "") + "\n" + String(arg2 || "") + "\n__END__\n"
@@ -340,14 +349,20 @@ Rectangle {
             var x = new XMLHttpRequest()
             x.open("PUT", "file://" + cmdPath, false)
             x.send(payload)
-            pendingReqId = rid
-            pendingAction = action
-            busy = true
-            waitTicks = 0
-            pollTimer.interval = 350
+            if (!silent) {
+                pendingReqId = rid
+                pendingAction = action
+                busyText = busyLabelFor(action, arg1, arg2)
+                busy = true
+                waitTicks = 0
+                pollTimer.interval = 350
+            }
         } catch (e) {
-            busy = false
-            showToast(sfI18n.tr("daemon_offline"), true)
+            if (!silent) {
+                busy = false
+                busyText = ""
+                showToast(sfI18n.tr("daemon_offline"), true)
+            }
         }
     }
 
@@ -360,6 +375,7 @@ Rectangle {
                 var st = JSON.parse(x.responseText)
                 daemonStatus = st
                 daemonAlive = true
+                daemonErr = ""
                 lastPollOkMs = Date.now()
                 currentWritable = isWritableDir(currentPath)
 
@@ -367,6 +383,7 @@ Rectangle {
                     if (st.state === "done" || st.state === "error") {
                         var doneAction = pendingAction
                         busy = false
+                        busyText = ""
                         pendingReqId = ""
                         pendingAction = ""
                         pollTimer.interval = 2500
@@ -391,20 +408,24 @@ Rectangle {
                         }
                     }
                 }
+            } else {
+                daemonAlive = false
+                daemonErr = "status=" + x.status + " len=" + (x.responseText ? x.responseText.length : 0)
             }
         } catch (e) {
             daemonAlive = false
+            daemonErr = String(e)
         }
 
         if (busy) {
             waitTicks += 1
-            // Garde anti-blocage si le demon est absent (35 * 350ms ~ 12s)
             if (waitTicks > 40 && pendingAction !== "COPY" && pendingAction !== "MOVE") {
                 busy = false
+                busyText = ""
                 pendingReqId = ""
                 pendingAction = ""
                 pollTimer.interval = 2500
-                showToast(sfI18n.tr("daemon_offline"), true)
+                showToast(sfI18n.tr("daemon_offline") + (daemonErr ? " (" + daemonErr + ")" : ""), true)
             }
         }
     }
@@ -413,7 +434,7 @@ Rectangle {
         var mounted = getMountedUsbs()
         if (mounted.length === 0) {
             showToast(sfI18n.tr("label_no_usb"), true)
-            sendCommand("SCAN", "", "")
+            sendCommand("SCAN", "", "", false)
         } else if (mounted.length === 1) {
             navigateTo(mounted[0].path)
         } else {
@@ -497,22 +518,37 @@ Rectangle {
 
                 // USB
                 Rectangle {
+                    id: usbShortcutBtn
                     width: 84
                     height: 36
                     radius: 8
+                    property bool usbReady: root.getMountedUsbs().length > 0
                     color: (root.currentPath.indexOf("/fs/usb") === 0) ? colors.accent : colors.panelAlt
                     border.width: 1
-                    border.color: (root.currentPath.indexOf("/fs/usb") === 0) ? colors.accent : colors.border
+                    border.color: (root.currentPath.indexOf("/fs/usb") === 0) ? colors.accent : (usbReady ? colors.rwBorder : colors.border)
 
                     Row {
                         anchors.centerIn: parent
-                        spacing: 4
-                        Image { width: 18; height: 18; source: "assets/usb.png"; anchors.verticalCenter: parent.verticalCenter }
+                        spacing: 5
+                        Image {
+                            width: 18
+                            height: 18
+                            source: "assets/usb.png"
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
                         Text {
-                            text: sfI18n.tr("shortcut_usb")
+                            text: sfI18n.tr("shortcut_usb") + (root.getMountedUsbs().length > 1 ? " (" + root.getMountedUsbs().length + ")" : "")
                             color: (root.currentPath.indexOf("/fs/usb") === 0) ? colors.accentText : colors.text
                             font.pixelSize: 14
                             font.bold: true
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+                        Rectangle {
+                            width: 8
+                            height: 8
+                            radius: 4
+                            color: "#2ecc71"
+                            visible: usbShortcutBtn.usbReady
                             anchors.verticalCenter: parent.verticalCenter
                         }
                     }
@@ -521,7 +557,7 @@ Rectangle {
 
                 // Mods Data
                 Rectangle {
-                    width: 84
+                    width: 72
                     height: 36
                     radius: 8
                     color: (root.currentPath.indexOf("/fs/images/fmods_mods_data") === 0) ? colors.accent : colors.panelAlt
@@ -539,7 +575,7 @@ Rectangle {
 
                 // /fs/mp (RO)
                 Rectangle {
-                    width: 72
+                    width: 58
                     height: 36
                     radius: 8
                     color: (root.currentPath.indexOf("/fs/mp") === 0) ? colors.roBg : colors.panelAlt
@@ -557,7 +593,7 @@ Rectangle {
 
                 // /fs/rwdata (RO)
                 Rectangle {
-                    width: 92
+                    width: 82
                     height: 36
                     radius: 8
                     color: (root.currentPath.indexOf("/fs/rwdata") === 0) ? colors.roBg : colors.panelAlt
@@ -571,6 +607,24 @@ Rectangle {
                         font.bold: true
                     }
                     MouseArea { anchors.fill: parent; onClicked: root.navigateTo("/fs/rwdata") }
+                }
+
+                // /fs/tmpfs (RO)
+                Rectangle {
+                    width: 60
+                    height: 36
+                    radius: 8
+                    color: (root.currentPath.indexOf("/fs/tmpfs") === 0) ? colors.roBg : colors.panelAlt
+                    border.width: 1
+                    border.color: (root.currentPath.indexOf("/fs/tmpfs") === 0) ? colors.roBorder : colors.border
+                    Text {
+                        anchors.centerIn: parent
+                        text: "TMP"
+                        color: (root.currentPath.indexOf("/fs/tmpfs") === 0) ? colors.roText : colors.text
+                        font.pixelSize: 14
+                        font.bold: true
+                    }
+                    MouseArea { anchors.fill: parent; onClicked: root.navigateTo("/fs/tmpfs") }
                 }
             }
 
@@ -612,7 +666,7 @@ Rectangle {
 
                 // Bouton A propos / Reglages
                 Rectangle {
-                    width: 82
+                    width: 76
                     height: 36
                     radius: 8
                     color: colors.panelAlt
@@ -655,7 +709,7 @@ Rectangle {
                 anchors.left: parent.left
                 anchors.leftMargin: 8
                 anchors.verticalCenter: parent.verticalCenter
-                width: 68
+                width: 72
                 height: 32
                 radius: 7
                 color: root.canGoUp(root.currentPath) ? colors.panelAlt : "transparent"
@@ -738,7 +792,7 @@ Rectangle {
                         anchors.fill: parent
                         onClicked: {
                             root.refreshList()
-                            root.sendCommand("SCAN", "", "")
+                            root.sendCommand("SCAN", "", "", false)
                         }
                     }
                 }
@@ -829,7 +883,6 @@ Rectangle {
                     }
                 }
 
-                // Zone tap principale -> ouvrir dossier ou visionneuse
                 MouseArea {
                     anchors.top: parent.top
                     anchors.bottom: parent.bottom
@@ -844,7 +897,6 @@ Rectangle {
                     }
                 }
 
-                // Gros bouton selection tactile [...]
                 Rectangle {
                     id: rowMenuBtn
                     anchors.right: parent.right
@@ -859,9 +911,9 @@ Rectangle {
 
                     Text {
                         anchors.centerIn: parent
-                        text: rowItem.isSelectedRow ? "OK" : "..."
+                        text: rowItem.isSelectedRow ? "OK" : "•••"
                         color: rowItem.isSelectedRow ? colors.accentText : colors.text
-                        font.pixelSize: 15
+                        font.pixelSize: 14
                         font.bold: true
                     }
 
@@ -893,7 +945,7 @@ Rectangle {
             visible: folderModel.count === 0
         }
 
-        // --- Barre d'actions basse contextuelle (50 px) ---
+        // --- Barre d'actions basse contextuelle (52 px) ---
         Rectangle {
             id: bottomActionBar
             anchors.left: parent.left
@@ -911,8 +963,8 @@ Rectangle {
                 color: colors.accent
             }
 
-            // Mode Selection active
             Row {
+                id: selActionRow
                 anchors.centerIn: parent
                 spacing: 8
                 visible: root.hasSelection
@@ -938,11 +990,11 @@ Rectangle {
                 Rectangle {
                     width: 112; height: 38; radius: 8
                     color: colors.panelAlt; border.width: 1; border.color: colors.border
-                    opacity: parent.canModifySel ? 1.0 : 0.35
+                    opacity: selActionRow.canModifySel ? 1.0 : 0.35
                     Text { anchors.centerIn: parent; text: sfI18n.tr("btn_cut"); color: colors.text; font.pixelSize: 14; font.bold: true }
                     MouseArea {
                         anchors.fill: parent
-                        enabled: parent.parent.canModifySel
+                        enabled: selActionRow.canModifySel
                         onClicked: {
                             root.hasClipboard = true
                             root.clipMode = "cut"
@@ -956,24 +1008,24 @@ Rectangle {
                 Rectangle {
                     width: 120; height: 38; radius: 8
                     color: colors.panelAlt; border.width: 1; border.color: colors.border
-                    opacity: parent.canModifySel ? 1.0 : 0.35
+                    opacity: selActionRow.canModifySel ? 1.0 : 0.35
                     Text { anchors.centerIn: parent; text: sfI18n.tr("btn_rename"); color: colors.text; font.pixelSize: 14; font.bold: true }
                     MouseArea {
                         anchors.fill: parent
-                        enabled: parent.parent.canModifySel
+                        enabled: selActionRow.canModifySel
                         onClicked: keyboard.open(sfI18n.tr("dlg_rename_title"), root.selName, "rename", root.selPath)
                     }
                 }
 
                 Rectangle {
                     width: 124; height: 38; radius: 8
-                    color: parent.canModifySel ? colors.danger : colors.panelAlt
-                    border.width: 1; border.color: parent.canModifySel ? colors.danger : colors.border
-                    opacity: parent.canModifySel ? 1.0 : 0.35
-                    Text { anchors.centerIn: parent; text: sfI18n.tr("btn_delete"); color: parent.parent.canModifySel ? "#ffffff" : colors.textMuted; font.pixelSize: 14; font.bold: true }
+                    color: selActionRow.canModifySel ? colors.danger : colors.panelAlt
+                    border.width: 1; border.color: selActionRow.canModifySel ? colors.danger : colors.border
+                    opacity: selActionRow.canModifySel ? 1.0 : 0.35
+                    Text { anchors.centerIn: parent; text: sfI18n.tr("btn_delete"); color: selActionRow.canModifySel ? "#ffffff" : colors.textMuted; font.pixelSize: 14; font.bold: true }
                     MouseArea {
                         anchors.fill: parent
-                        enabled: parent.parent.canModifySel
+                        enabled: selActionRow.canModifySel
                         onClicked: dialogs.openDelete(root.selPath, root.selName, root.selIsDir, root.isOtherModData(root.selPath))
                     }
                 }
@@ -986,7 +1038,6 @@ Rectangle {
                 }
             }
 
-            // Mode Presse-papier actif
             Item {
                 anchors.fill: parent
                 visible: !root.hasSelection && root.hasClipboard
@@ -1027,7 +1078,7 @@ Rectangle {
                             enabled: root.currentWritable
                             onClicked: {
                                 var act = (root.clipMode === "cut") ? "MOVE" : "COPY"
-                                root.sendCommand(act, root.clipPath, root.currentPath)
+                                root.sendCommand(act, root.clipPath, root.currentPath, false)
                             }
                         }
                     }
@@ -1059,7 +1110,7 @@ Rectangle {
             onRequestSlice: {
                 root.pendingSlicePath = path
                 root.pendingSliceMode = mode
-                root.sendCommand(mode === "head" ? "READ_HEAD" : "READ_TAIL", path, "")
+                root.sendCommand(mode === "head" ? "READ_HEAD" : "READ_TAIL", path, "", false)
             }
         }
 
@@ -1071,9 +1122,9 @@ Rectangle {
             i18n: sfI18n
             onAccepted: {
                 if (mode === "mkdir") {
-                    root.sendCommand("MKDIR", targetPath, text)
+                    root.sendCommand("MKDIR", targetPath, text, false)
                 } else if (mode === "rename") {
-                    root.sendCommand("RENAME", targetPath, text)
+                    root.sendCommand("RENAME", targetPath, text, false)
                 }
             }
         }
@@ -1086,9 +1137,10 @@ Rectangle {
             i18n: sfI18n
             daemonStatus: root.daemonStatus
             daemonAlive: root.daemonAlive
+            daemonErr: root.daemonErr
             themeMode: root.themeMode
             modVersion: root.modVersion
-            onConfirmDelete: root.sendCommand("DELETE", path, "")
+            onConfirmDelete: root.sendCommand("DELETE", path, "", false)
             onSelectUsb: root.navigateTo(path)
             onChangeLang: {
                 sfI18n.applyMode(mode)
@@ -1098,7 +1150,7 @@ Rectangle {
                 root.themeMode = mode
                 root.saveConfig()
             }
-            onRequestScan: root.sendCommand("SCAN", "", "")
+            onRequestScan: root.sendCommand("SCAN", "", "", false)
         }
 
         // --- Overlay Busy ---
@@ -1109,17 +1161,20 @@ Rectangle {
             MouseArea { anchors.fill: parent }
             Rectangle {
                 anchors.centerIn: parent
-                width: 280
-                height: 92
+                width: 440
+                height: 100
                 radius: 14
                 color: colors.panel
                 border.width: 2
                 border.color: colors.accent
                 Text {
                     anchors.centerIn: parent
-                    text: sfI18n.tr("label_busy")
+                    width: parent.width - 32
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideMiddle
+                    text: root.busyText !== "" ? root.busyText : sfI18n.tr("label_busy")
                     color: colors.text
-                    font.pixelSize: 18
+                    font.pixelSize: 16
                     font.bold: true
                 }
             }
@@ -1155,6 +1210,6 @@ Rectangle {
         loadConfig()
         pollStatus()
         currentWritable = isWritableDir(currentPath)
-        sendCommand("SCAN", "", "")
+        if (daemonAlive) sendCommand("SCAN", "", "", true)
     }
 }

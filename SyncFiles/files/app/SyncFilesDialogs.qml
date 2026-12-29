@@ -8,6 +8,7 @@ Rectangle {
     property var i18n: null
     property var daemonStatus: null
     property bool daemonAlive: false
+    property string daemonErr: ""
     property string themeMode: "auto"
     property string modVersion: "1.0"
 
@@ -233,7 +234,7 @@ Rectangle {
                         anchors.left: parent.left
                         anchors.leftMargin: 14
                         anchors.verticalCenter: parent.verticalCenter
-                        text: modelData.path + "   (" + (modelData.rw ? t("label_usb_rw", "RW") : t("label_usb_ro", "RO")) + ")"
+                        text: "USB " + (modelData.port.replace("usb", "") === "0" ? "1" : (parseInt(modelData.port.replace("usb", "")) + 1)) + " (" + modelData.path + ")" + "  ·  " + (modelData.rw ? t("label_usb_rw", "RW") : t("label_usb_ro", "RO"))
                         color: colors ? colors.text : "#fff"
                         font.pixelSize: 15
                         font.bold: true
@@ -382,7 +383,7 @@ Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 6
                     Text {
-                        text: t("dlg_about_daemon", "Daemon") + " : " + (root.daemonAlive ? (t("daemon_active", "Active") + " (PID " + (daemonStatus && daemonStatus.pid ? daemonStatus.pid : "?") + ")") : t("daemon_offline", "Offline"))
+                        text: t("dlg_about_daemon", "Daemon") + " : " + (root.daemonAlive ? (t("daemon_active", "Active") + " (PID " + (daemonStatus && daemonStatus.pid ? daemonStatus.pid : "?") + ")") : (t("daemon_offline", "Offline") + (root.daemonErr ? " [" + root.daemonErr + "]" : "")))
                         color: root.daemonAlive ? (colors ? colors.rwText : "#86efac") : (colors ? colors.danger : "#e74c3c")
                         font.pixelSize: 14
                         font.bold: true

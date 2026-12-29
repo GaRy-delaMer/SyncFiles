@@ -1,12 +1,12 @@
 Add-Type -AssemblyName System.Drawing
 
-# BUILD Images - SyncFiles (generique via app.json)
+# BUILD Images - SyncFiles (generique via project.json)
 
 $Base       = $PSScriptRoot
-$ConfigPath = Join-Path $Base "app.json"
+$ConfigPath = Join-Path $Base "project.json"
 $OutDir     = Join-Path $Base "assets"
 
-if (-not (Test-Path $ConfigPath)) { throw "Fichier app.json introuvable : $ConfigPath" }
+if (-not (Test-Path $ConfigPath)) { throw "Fichier project.json introuvable : $ConfigPath" }
 if (-not (Test-Path $OutDir))     { New-Item -ItemType Directory -Path $OutDir -Force | Out-Null }
 
 $Cfg = Get-Content -Path $ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -103,6 +103,10 @@ function Draw-InstallImage {
         $accent  = [System.Drawing.Color]::FromArgb(255, 46, 204, 113)
         $badgeBg = [System.Drawing.Color]::FromArgb(70, 46, 204, 113)
         $modeCfg = $Cfg.images.completed
+    } elseif ($Mode -eq "updated") {
+        $accent  = [System.Drawing.Color]::FromArgb(255, 46, 155, 255)
+        $badgeBg = [System.Drawing.Color]::FromArgb(70, 46, 155, 255)
+        $modeCfg = $Cfg.images.updated
     } elseif ($Mode -eq "uninstalled") {
         $accent  = [System.Drawing.Color]::FromArgb(255, 243, 156, 18)
         $badgeBg = [System.Drawing.Color]::FromArgb(70, 243, 156, 18)
@@ -156,7 +160,7 @@ function Draw-InstallImage {
     $g.DrawPath($pPill, $pillPath)
     $bPill.Dispose(); $pPill.Dispose(); $pillPath.Dispose()
 
-    if ($Mode -eq "completed") {
+    if ($Mode -eq "completed" -or $Mode -eq "updated") {
         $g.DrawLine($pAcc, 492, 42, 498, 48)
         $g.DrawLine($pAcc, 498, 48, 509, 35)
     } elseif ($Mode -eq "uninstalled") {
@@ -218,3 +222,6 @@ function Draw-InstallImage {
 Draw-InstallImage -OutputPath (Join-Path $OutDir "installation_completed.png")   -Mode "completed"
 Draw-InstallImage -OutputPath (Join-Path $OutDir "installation_aborted.png")     -Mode "aborted"
 Draw-InstallImage -OutputPath (Join-Path $OutDir "installation_uninstalled.png") -Mode "uninstalled"
+if ($Cfg.images.updated) {
+    Draw-InstallImage -OutputPath (Join-Path $OutDir "installation_updated.png") -Mode "updated"
+}
